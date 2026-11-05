@@ -79,7 +79,7 @@ pnpm dlx @appthen/vibe-workspace init extension-workspace --template full   # 5 
 pnpm dlx @appthen/vibe-workspace init extension-workspace --template basic  # empty skeleton
 ```
 
-Workspace scripts cover the daily loop only (`doctor` / `dev` / `validate` / `test` / `build` / `pack` / `publish`). The CLI also has `serve` (serve build output over HTTP for the online Workbench's local-debug override), `publish --official [--assemble]` (platform-level), `install <package-file>` (offline package install), and `assembly list|add|set|remove` (official assembly list). See [PLUGIN_DEV.md §3](docs/PLUGIN_DEV.md) for the full command surface — do not assume the scripts are the whole CLI. `serve` is **not** `dev`: `dev` starts an offline Workbench, `serve` only emits artifacts for pointing the online Workbench at your machine.
+Workspace scripts cover the daily loop only (`doctor` / `dev` / `validate` / `test` / `build` / `pack` / `publish`). The CLI also has `serve` (serve build output over HTTP for the online Workbench's local-debug override), `publish --tenant <tenantId>` (tenant-scoped publish), `install <package-file>` (offline package install), and `assembly list|add|set|remove` (official assembly list). See [PLUGIN_DEV.md §3](docs/PLUGIN_DEV.md) for the full command surface — do not assume the scripts are the whole CLI. `serve` is **not** `dev`: `dev` starts an offline Workbench, `serve` only emits artifacts for pointing the online Workbench at your machine.
 
 Run the standard checks from the extension workspace:
 
@@ -434,16 +434,14 @@ CLI mapping (tenant path is wrapped as `pnpm run publish`; the rest are not):
 
 ```bash
 APPTHEN_TOKEN="..." pnpm run publish -- --server <url> --tenant <tenantId> [--install-tenant] [--tag dev]
-APPTHEN_TOKEN="..." pnpm exec appthen-extension publish --server <url> --official [--assemble]   # platform-level, admin only
 APPTHEN_TOKEN="..." pnpm exec appthen-extension install <package-file> --server <url> --tenant <tenantId>
 pnpm exec appthen-extension assembly list|add <appId>|set <appId> --enabled <true|false>|remove <appId> --server <url>
 ```
 
 ⚠️ Use `pnpm run publish`, not `pnpm publish` — the latter is pnpm's own package-publishing command.
 
-- `--official` publishes platform-wide (visible to all tenants); `--assemble` also adds it to the
-  official assembly list so new tenants get it automatically. Assembled ≠ owned: once a tenant
-  **materializes** (takes over) its install record, it stops following platform updates.
+- Assembled ≠ owned: once a tenant **materializes** (takes over) its install record, it stops
+  following platform updates.
 - Prefer `assembly set --enabled false` over `assembly remove` in production — reversible.
 
 ## Debugging Order

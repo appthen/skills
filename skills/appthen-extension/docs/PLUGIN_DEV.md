@@ -153,7 +153,6 @@ pnpm pack -- acme.example
 | `serve [extensionId]` | `--port 5178`、`--no-watch` | 以 HTTP 提供构建产物，**给在线工作台的「本地调试」覆盖用** | ✗（调试期手动跑） |
 | `pack [extensionId]` | `--out .appthen/packages` | 生成 `.appthen-extension.json` 包 | ✅ `pnpm pack` |
 | `publish [extensionId]` | `--server --tenant [--install-tenant] [--tag] [--token] [--skip-build]` | 发布到**某个租户** | ✅ `pnpm run publish` |
-| `publish [extensionId]` | `--server --official [--assemble] [--tag] [--token]` | 发布**平台级 / 官方**扩展（需平台管理员） | ✗（用 `pnpm exec`） |
 | `install <package-file>` | `--server --tenant [--workbench] [--token]` | 把**离线包文件**直接装进租户扩展池 | ✗ |
 | `assembly list` / `add <appId>` / `set <appId> --enabled` / `remove <appId>` | `--server [--token]`、`--note` | 维护**官方装配清单**（平台管理员） | ✗ |
 
@@ -162,7 +161,7 @@ pnpm pack -- acme.example
 - **`serve` ≠ `dev`**：`dev` 起一个完整的离线 Workbench；`serve` 只吐构建产物，用来把**线上工作台**指向你的本机（扩展中心「本地调试」）。两者都会打印实际端口（端口被占用时自动顺延），**务必用打印出来的那个**。
 - **`publish` 默认只上传**，不安装、不挂载（见 §10 五道门）。
 - **`install <package-file>` 是离线包安装**：不经过市场、不给别的租户看，适合外包交付或内网批量分发。
-- **`--assemble` 是新租户自动拥有**：进装配清单后所有租户默认可见，直到该租户接管自己的安装记录。慎用。
+- **`assembly` 维护的是平台默认集**：进装配清单后所有租户默认可见，直到该租户接管自己的安装记录。慎用。
 
 ## 4. Manifest v1
 
@@ -454,20 +453,19 @@ APPTHEN_TOKEN="..." pnpm run publish -- \
 
 `--workbench` 是单工作台隔离的兼容路径，默认租户流程不要使用。Token 只通过环境变量或安全凭证注入，不要写入代码、Manifest、README 或提交记录。
 
-### 平台级 / 官方发布
+### 官方默认集的发布
 
-官方扩展不是「某个租户的扩展」，走另一条门（需要平台管理员身份）：
+官方扩展不是「某个租户的扩展」，但它和第三方扩展走**同一条**链路：租户发布 → 上架（listing）→ 审核 → 装配。
 
 ```bash
 APPTHEN_TOKEN="..." pnpm exec appthen-extension publish \
   --server http://127.0.0.1:1626 \
-  --official \
+  --tenant <运营租户Id> \
   --tag stable
 ```
 
-- `--official`：发布到平台级，**所有租户可见**，不需要 `--tenant`。
-- `--assemble`：同时把它加入**官方装配清单**，新租户自动拥有、无需手动安装。用于「平台自带能力」，不要用它绕过审核。
-- 官方装配后的租户接线只有两种：**装配（虚拟，跟随平台更新）** 与 **接管（已物化，脱离平台更新）**。接管后平台再发新版，该租户**不会**自动升级。
+- 发布只写该租户的扩展记录，**不等于所有租户可见**；要全租户生效必须补一条市场条目并过审，再进装配清单（`assembly add`）。
+- 装配后的租户接线只有两种：**装配（虚拟，跟随平台更新）** 与 **接管（已物化，脱离平台更新）**。接管后平台再发新版，该租户**不会**自动升级。
 
 ### 官方装配清单维护
 
