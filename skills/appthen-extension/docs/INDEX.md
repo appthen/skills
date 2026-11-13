@@ -19,6 +19,7 @@
 | **把业务接给数字成员（AI 能查/能操作）** | [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) | 五张声明面（连接器/资源/卡片/领域技能/权限）写对，知道平台会自动注入、不要手写提示词 |
 | **扩展要读你自己的后端数据（员工身份透传）** | [BACKEND-INTEGRATION.md](BACKEND-INTEGRATION.md) | 换票链路、`/identity/me` 验真、多身份切换、CORS 与安全红线 |
 | **你的 SaaS 要批量为租户开通/同步成员/发通知** | `appthen-platform-sdk` 技能（随 `@appthen/sdk-node` 包分发：`node_modules/@appthen/sdk-node/skills/appthen-platform-sdk/SKILL.md`）→ [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | 分清「用户身份」与「服务商身份」，不会把 AK/SK 放进前端 |
+| **要给租户发通知 / 消息卡片** | `appthen-platform-sdk` 技能「触达（notify）」段 → [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | `kind` 只用 text/card/resource；跨租户只能发内联卡（按钮带 `url`）；系统/机器人代发声明 `sender.ontology='system'`，真人代发别声明 |
 | **发布 / 审核 / 安装 / 挂载** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §10 → [../SKILL.md](../SKILL.md) §7 | 明白这是**五道门不代表一个动作**；改字节必须升版本；审核方要先约好 |
 | **发布返回 200 但市场里看不到** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §10 第 2–3 步 | 检查是否走了 listing 正门、`resourceId === appId`、是否还停在 `draft` |
 | **审核永远 403** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §10 白名单段 + [../SKILL.md](../SKILL.md) §7 | 白名单逐字匹配 `providerAccountKey`；用 `admin-status` 自检 `reason=configured` |
