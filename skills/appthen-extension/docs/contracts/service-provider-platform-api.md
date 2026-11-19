@@ -1,5 +1,5 @@
 <!-- 平台契约快照：只读，不要在此处直接改内容 -->
-> **来源**：`nest-server/docs/service-provider-platform-api.md` ｜ **快照基线** `0a9e903`（2026-10-12）｜ **同步日期** 2026-11-01
+> **来源**：`nest-server/docs/service-provider-platform-api.md` ｜ **快照基线** `0a9e903`（2026-10-12）｜ **同步日期** 2026-11-18
 > **权威版本以平台仓库为准**。发现与本快照不一致时：先以平台代码为准，再回来更新本快照与 [INDEX.md](../INDEX.md)。
 > 本文件为什么内联在技能里：我们**不提供对外开放的文档系统**，第三方按技能目录离线阅读即可，不假设能访问平台仓库。
 
@@ -74,7 +74,8 @@ POST /open-platform/token                # AK/SK 换 token（无守卫）
 | `platform:tenant:create` | 代开通租户（pending） | §4.1 |
 | `platform:tenant:read` | 查询/对账代管租户 | §4.5 |
 | `platform:subject:sync` | 代同步成员（create-or-get 幂等） | §4.2 |
-| `platform:workbench:install` | 代安装工作台到目标租户 | §4.3 |
+| `platform:workbench:install` | 代安装工作台到目标租户（含依赖授权与安装） | §4.3 |
+| `platform:workbench:uninstall` | 代卸载工作台并级联撤销授权 | §4.3.1 |
 | `platform:message:send` | 按标签圈人触达（通知/群发） | §4.2.2 |
 | `platform:grant:toggle` | 启停某条授权 | §4.4 |
 
@@ -293,7 +294,7 @@ scope: platform:message:send
 **语音播报**：走 `kind` 扩展（渲染层解释），契约不变。
 SDK：`lab.notify(request, notify)`（`@appthen/sdk-node`）。
 
-### 4.3 代安装工作台（❌ 待实现）
+### 4.3 代安装工作台（✅ 2026-11-06 已实现）
 
 ```
 POST /open-platform/platform/workbench-installs
@@ -302,14 +303,68 @@ scope: platform:workbench:install
 {
   "targetTenantId": "tenant_xxx",
   "resourceId": "workbench_lims_detection",   // 市场资源（distribution: entitlement）
-  "versionPin": "1.2.0",                       // 可省略=最新
-  "externalCorrelationId": "lims_org_10086"    // 必填，落入安装实例 metadata
+  "versionPin": "1.2.0",                       // 可省略=最新；给了就必须等于当前发布版本，否则 409
+  "externalCorrelationId": "lims_org_10086",   // 可选，落入授权/安装 metadata
+  "config": { ... },                           // 可选，透传给工作台安装
+  "acceptExperimental": true,                  // 可选，代操作方确认接收 umd/hybrid 依赖扩展
+  "accessPolicy": {                            // 可选，不传=目标租户全员可进
+    "mode": "rules",
+    "subjectClassIds": ["class_lims_member"]
+  }
 }
-→ 202
-{ "installId": "inst_xxx", "status": "installing", "versionPin": "1.2.0" }
+→ 201
+{
+  "resourceId": "workbench_lims_detection",
+  "targetTenantId": "tenant_xxx",
+  "installId": "inst_xxx",
+  "status": "enabled",
+  "versionPin": "1.2.0",
+  "workbenchId": "wb_xxx__workbench_lims_detection",   // 目标租户本地工作台 id
+  "grants": [{ "resourceId": "workbench_lims_detection", "status": "active" }],
+  "dependencies": [{ "resourceId": "ext.lims", "type": "extension", "status": "installed" }],
+  "warnings": []
+}
 ```
 
-**语义**：按工作台携带清单实例化（ConversationType / SubjectClass / 数字成员 / 工作空间），克隆器 **sanitize 三层全扫**重写指向发布方租户的 runtime/Provider/daemon 引用。属**安装语义**，不写 grant 记录。
+**语义（工作台维度，一次完成）**：授权工作台（写 `SC-41` 授权记录）→ 从冻结快照的携带清单
+（扩展 / 角色 / 能力）**级联授权** → 安装工作台到目标租户 → 逐依赖安装。
+
+- 依赖解析：扩展按 `appId`（= 市场 `resourceId`），角色 / 能力按 `sourceRef`；`builtin` 依赖跳过。
+- 同发布方依赖由本服务商代授权；他方发布且非 `public` 的依赖无法代授权，**记 warning 并跳过**。
+- 扩展装在工作台维度（`scope=workbench:<本地 workbenchId>`），角色 / 能力为租户级。
+- 依赖失败不阻断工作台本体（响应 `warnings` 可见），调用方可幂等重试。
+- **实验性来源（`umd` / `hybrid`）扩展**：与手动安装在向导里勾选「实验性来源」是**同一道闸门**
+  （`experimentalSourceAccepted`）。代装没有界面，因此由代操作方在请求里带
+  `acceptExperimental: true` 完成确认；不带则依赖记为 `failed` 并给出可操作提示。
+- 响应为同步 `201`（Nest `@Post` 默认）。
+
+**为什么写 grant 记录**：一条代装 = 一次「有条件获得」。付费以后由第三方电商 / 订阅系统回调
+「加一条授权」即可，与本接口共用同一载体，不需要第二套机制。
+
+SDK：`sdk.installWorkbench(input)`（`@appthen/sdk-node`）。
+
+### 4.3.1 代卸载工作台（✅ 2026-11-06 已实现）
+
+```
+POST /open-platform/platform/workbench-uninstalls
+scope: platform:workbench:uninstall
+
+{ "targetTenantId": "tenant_xxx", "resourceId": "workbench_lims_detection" }
+→ 201
+{ "resourceId": "...", "targetTenantId": "...",
+  "removedInstalls": ["ext.lims", "res_role", "workbench_lims_detection"],
+  "revokedGrants": ["ext.lims", "workbench_lims_detection"], "warnings": [] }
+```
+
+**语义**：§4.3 的镜像——依赖卸载 → 工作台卸载 → 级联撤销授权。
+
+- 只回收**本次代装产生**的记录（安装 / 授权 metadata 带 `workbenchResourceId`）；
+  目标租户自行安装的依赖保留不动。
+- 幂等：未安装 / 已撤销时返回空数组，不报错。
+- 准入：与 §4.3 相同——token scope + 目标租户存在该 `platformId` 的 grant 且未被解除
+  （**允许 `pending`**）；不校验 grant 内 scope。
+
+SDK：`sdk.uninstallWorkbench(input)`（`@appthen/sdk-node`）。
 
 ### 4.4 启停授权（✅ 2026-09-09 已实现）
 
@@ -443,7 +498,7 @@ grant： (授权)   active  ──toggle──▶ revoked ──toggle──▶ 
 | `platform:*` scope 族 + grant 校验 | ✅ 2026-09-09 已实现 | `PlatformGrant` 集合（唯一索引 `{platformId, targetTenantId}`）+ 三段校验（`GRANT_NOT_FOUND`/`GRANT_INACTIVE`/`PLATFORM_SCOPE_DENIED`），7 例单测 |
 | pending → 认领激活 | ✅ 2026-09-09 API 已实现 | §4.1/4.6（claimToken 7d；登录侧 UI 集成待接） |
 | externalCorrelationId 对账 | ✅ 2026-09-09 已实现 | §4.1 幂等开通 + §4.5 resolve 查询 |
-| 代安装工作台 | ❌ | §4.3（依赖工作台分发制 mkt-10 + 克隆 sanitize） |
+| 代安装工作台 | ✅ 2026-11-06 | §4.3 / §4.3.1（工作台维度：授权 → 依赖授权 → 安装；逆流程级联撤销） |
 | 审计事件 | ❌ | §6 |
 
 ---

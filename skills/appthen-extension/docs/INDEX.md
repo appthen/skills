@@ -21,6 +21,8 @@
 | **你的 SaaS 要批量为租户开通/同步成员/发通知** | `appthen-platform-sdk` 技能（随 `@appthen/sdk-node` 包分发：`node_modules/@appthen/sdk-node/skills/appthen-platform-sdk/SKILL.md`）→ [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | 分清「用户身份」与「服务商身份」，不会把 AK/SK 放进前端 |
 | **要给租户发通知 / 消息卡片** | `appthen-platform-sdk` 技能「触达（notify）」段 → [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | `kind` 只用 text/card/resource；跨租户只能发内联卡（按钮带 `url`）；系统/机器人代发声明 `sender.ontology='system'`，真人代发别声明 |
 | **发布 / 审核 / 安装 / 挂载** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §10 → [../SKILL.md](../SKILL.md) §7 | 明白这是**五道门不代表一个动作**；改字节必须升版本；审核方要先约好 |
+| **选获得方式（公开 / 授权）、扩展被工作台引用** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §10「获得方式」「工作台引用扩展的规则」 | 知道授权型免审核、授权在安装时决定；工作台上架会做引用完整性检查 |
+| **把工作台交付给别的团队（代装）** | `appthen-platform-sdk` 技能「代装工作台」→ [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) §4.3 | 用 `installWorkbench` 一次完成授权 + 依赖 + 安装，知道依赖的获得方式规则 |
 | **发布返回 200 但市场里看不到** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §10 第 2–3 步 | 检查是否走了 listing 正门、`resourceId === appId`、是否还停在 `draft` |
 | **审核永远 403** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §10 白名单段 + [../SKILL.md](../SKILL.md) §7 | 白名单逐字匹配 `providerAccountKey`；用 `admin-status` 自检 `reason=configured` |
 | **本地调试面板空白 / 改了 manifest 不生效** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §12 | 知道 serve 不监听 manifest、要移除后重新加入；能力型扩展本就无入口 |
