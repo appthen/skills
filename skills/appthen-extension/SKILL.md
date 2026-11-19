@@ -158,7 +158,7 @@ Use public APIs only:
 - `ctx.capabilities.registerFrontendToolHandler`
 - `ctx.capabilities.setSidebarBadge`
 - `ctx.capabilities.setEditorTabBadge`
-- `ctx.views.openEditor` / `ctx.views.closeEditor`
+- `ctx.views.openEditor` / `ctx.views.setTitle`
 - `ctx.links.create` / `ctx.links.open`
 - `ctx.runtime` and `ctx.auth`
 
@@ -192,6 +192,8 @@ ctx.views.openEditor({
   props: { teamId, filter: 'active' },
 });
 ```
+
+页签标题按需选一层（优先级 `setTitle > titleFor(props) > 静态 title > viewId 末段`）。资源卡 / markdown / 深链直达不经过 `openEditor`，扩展没有机会传标题，所以这类视图必须至少声明 `title` 或 `titleFor`。字段约束与代码样例见 [PLUGIN_DEV.md](docs/PLUGIN_DEV.md) §7，本节不再重复。
 
 Use `ctx.links` to create and open shareable links. Do not hand-build tenant, workbench, extension, or query segments. Verify that a copied URL restores the extension, view, resource, and selected project/space after a hard refresh.
 

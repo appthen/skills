@@ -316,7 +316,7 @@ ctx.capabilities.setSidebarBadge({ viewId: 'sidebar.acme.example', badge: null }
 - `ctx.capabilities.setSidebarBadge`
 - `ctx.capabilities.setEditorTabBadge`
 - `ctx.views.openEditor`
-- `ctx.views.closeEditor`
+- `ctx.views.setTitle`
 - `ctx.links.create`
 - `ctx.links.createAbsolute`
 - `ctx.links.open`
@@ -336,6 +336,34 @@ ctx.capabilities.setSidebarBadge({ viewId: 'sidebar.acme.example', badge: null }
 ## 7. 路由和页签
 
 扩展视图必须使用稳定 `routeKey`。页签的 `props` 只能包含可序列化数据；同一个逻辑资源必须使用稳定 `key`，避免重复页签。
+
+页签标题三层，优先级 `setTitle > titleFor(props) > 静态 title > viewId 末段`：
+
+```tsx
+ctx.capabilities.registerEditorView({
+  id: 'editor.acme.example.ticket',
+  routeKey: 'ticket',
+  // 视图级常量：资源卡 / markdown / 深链直达时由宿主使用
+  title: '工单详情',
+  // 同一 viewId 多实例时同步推导；必须无副作用，禁止发请求
+  titleFor: (props) => (props.ticketId ? `工单 ${props.ticketId}` : undefined),
+  component: TicketView,
+});
+```
+
+```tsx
+// 标题依赖打开后才到达的数据时，事后覆盖。
+// viewFileId 由宿主注入组件 props，不要自己拼 key。
+useEffect(() => {
+  if (!order) return;
+  return ctx.views.setTitle({
+    viewFileId: props.viewFileId,
+    title: `订单 ${order.orderNo}`,
+  });
+}, [ctx, order, props.viewFileId]);
+```
+
+资源卡 / markdown / 深链直达不经过 `openEditor`，扩展没有机会传标题，这类视图必须至少声明 `title` 或 `titleFor`。`setTitle` 传 `null` 或空串恢复推导值，返回值是 dispose。
 
 ```tsx
 const link = ctx.links.createAbsolute({
