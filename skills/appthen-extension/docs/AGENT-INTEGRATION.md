@@ -18,6 +18,10 @@
 你只负责：**声明能力 + 提供后端 MCP server + 写卡片组件（可选）+ 验收**。
 提示词组装、工具注入、审批卡、凭证解引用全部由平台/daemon 自动完成——**不要手写给 agent 的提示词**。
 
+**SOP 不在上面这张图里**：它是独立市场条目（`type: 'sop'`），不通过 manifest 声明，而是由角色
+`agentConfig.sopRefs` 引用、随角色安装物化，再以平台内置的 `sop` MCP server 注入运行时。
+需要「固定顺序 + 状态 + 人工确认 + 可回查」时读 §2.6。
+
 ## 1. 五张声明面速查（manifest.capabilities.*）
 
 | 声明 | 干什么 | agent 侧怎么消费 | 关键约束 |
@@ -27,6 +31,9 @@
 | `cardTemplates[]` | 消息卡片（react 组件卡 / adaptive-card） | agent 回发 `kind=card`；宿主把卡渲染进会话消息行 | react 组件必须是扩展入口**顶层导出** |
 | `skills[]` | 领域技能（操作手册/口径），打包时固化 SKILL.md 内容 | 注入「Extension Skills」段，按需引用 | 内容是写给 agent 的，精炼、可执行 |
 | `permissions[]` | 安装确认弹窗展示的能力说明 | —（面向人） | 与"成员有效能力集"是两回事 |
+
+> **SOP 不是第六张声明面**：manifest 里没有 `sop` 字段。SOP 是独立市场条目，
+> 由角色 `agentConfig.sopRefs` 引用后随角色交付；定义、上架、安装与运行语义见 §2.6。
 
 另外两条**前端轨**（按需，不要与上面混）：`mcp.frontendTools`（跑在扩展里的前端工具）与 `mcp.uiResources`（MCP Apps，工具结果渲染 UI）——见 §6。
 
@@ -173,6 +180,147 @@ export function CustomerCard({ data, onAction, context }: {
 - 安装确认弹窗向用户展示；平台注册为 `extension:<appId>:invoke` 权限点并自动授权，管理员可收紧。
 - 注意这是**面向人**的说明；"成员能不能用某条连接器"由有效能力集闸门（注册表启用 ∩ 未被 `disabledCapabilityIds` 收权）决定。
 
+### 2.6 SOP 驱动流程（独立市场条目，不是第六张声明面）
+
+一句话选型：**MCP 回答「能干哪些原子操作」，skill 回答「怎么判断、按什么口径」，SOP 回答「按什么顺序干、哪一步必须人确认、状态和审计存在哪」。**
+
+#### 为什么不能用 skill 代替 SOP
+
+skill 是注入提示词的一段说明书：模型可能跳步、重试，把「用户说可以」当成「已提交」，而且没有服务端状态与审计。需要**顺序、幂等、人工确认、可回查**的流程必须落到 SOP：服务端持有 `run` 状态机，每步一次性 `stepToken`，确认门只认 assignee。
+
+反过来，SOP 也不适合承载开放判断：它是封闭枚举、没有表达式引擎、不能写脚本。需要模型推理的环节用 `agent` 步骤交回运行时 agent。
+
+#### 分工表
+
+| 需求 | 放在哪 | 说明 |
+|---|---|---|
+| 查询/写入业务数据 | `capabilities.mcpServers` + 服务端 MCP 工具 | SOP 的 `tool` 步骤只能引用**服务端 MCP**（`capabilityRef`），禁止绑定 `frontendTools`（浏览器执行） |
+| 口径、术语、话术、判断原则 | `capabilities.skills` | 不保证执行顺序、不持有状态 |
+| 顺序、状态、幂等、人工确认门 | **SOP 定义**（独立市场条目） | 由服务端执行器推进；run 可查、可审计 |
+| 确认门/运行态展示 | `cardTemplates` / `resources`（可选） | `gate.display.resourceUri` 只允许一个资源 URI，不描述控件 |
+| 谁能用哪个 SOP | 角色 `agentConfig.sopRefs` + 成员 `agentProfile.sopRefs` | 运行时取并集去重；空集不下发 sop 工具 |
+
+#### 定义体
+
+服务端唯一语义出处：`src/modules/sop/sop.types.ts`；发布校验：`sop-definition.util.ts`。最小可抄样例（与 `demo.sample-check@0.2.0` 同构）：
+
+```jsonc
+{
+  "sopCode": "lims.sample-intake",
+  "version": "0.2.0",
+  "title": "样品接收",
+  "inputs": { "type": "object", "required": ["sampleId"] },
+  "entry": "fetch",
+  "steps": [
+    {
+      "id": "fetch",
+      "type": "tool",
+      "title": "读取会话上下文",
+      "tool": { "capabilityRef": "mcp--xxxx", "name": "hub.getContext" },
+      "inputMap": { "sampleId": "$.inputs.sampleId" },
+      "idempotencyKey": "{runId}:{stepId}",
+      "next": { "default": "confirm" }
+    },
+    {
+      "id": "confirm",
+      "type": "human_gate",
+      "title": "人工确认",
+      "gate": {
+        "assignee": { "kind": "actor", "subjectId": "$.inputs.ownerId" },
+        "expiresIn": "PT24H",
+        "allowEdit": false,
+        "onApprove": "commit",
+        "onReject": "abort",
+        "onExpire": "abort"
+      }
+    },
+    {
+      "id": "commit",
+      "type": "tool",
+      "title": "确认后继续",
+      "tool": { "capabilityRef": "mcp--xxxx", "name": "hub.getContext" },
+      "idempotencyKey": "{runId}:{stepId}:{gateVersion}",
+      "next": { "default": "done" }
+    },
+    { "id": "done", "type": "end", "status": "succeeded" }
+  ]
+}
+```
+
+| 元素 | 允许 | 硬约束 |
+|---|---|---|
+| `type` | `tool` / `agent` / `human_gate` / `end` | `timer` / `webhook` 可声明但未实现，跑到会 `step_type_unimplemented` 并终止 |
+| `tool` | `tool.capabilityRef` + `tool.name` + `idempotencyKey` | `tool/agent/timer/webhook` 必须给 `next.default`；幂等键占位符只用 `{runId}/{stepId}/{gateVersion}` |
+| `inputMap` | 字面量 / `$.inputs.*` / `$.vars.*` | 禁止函数、表达式、`$.secrets.*` |
+| `human_gate` | `assignee.kind='actor'` + `onApprove/onReject/onExpire` | 三个去向必填；`expiresIn` 缺省 `PT24H`；`editablePaths` 只允许 `$.vars.*`；`display` 只允许 `resourceUri` |
+| `agent` | 无 `tool` / `gate`；可给 `timeout` | 服务端投递 handoff 并唤醒 agent，agent 用 `sop.advance` 回 `result`；缺省 10 分钟超时 |
+| 全局 | `entry` 与所有 `next` 指向已声明步骤 | step id 唯一；从 `entry` 必须可达至少一个 `end` |
+| 敏感值 | — | 定义体跨租户可见，明文密钥会被上架闸门拒绝；凭证放 MCP server 侧（`${SECRET:key}` 只在 MCP 声明里由宿主注入，SOP 的 `inputMap` 不会解引用） |
+
+#### 上架
+
+```http
+POST /marketplace/sops/publish        # 用户 JWT；发布方租户取自 token
+{ "definition": { … }, "name": "样品接收", "distribution": "entitlement" }
+```
+
+- `definition` 是唯一内容来源：服务端校验、计算 `definitionHash`、冻结 `capabilityRefs`；调用方不能自带 hash / capabilityRefs。
+- `tool.capabilityRef` 必须解析到**同发布方**、`status=published` 的 `type=mcp` 条目；任一未命中直接 400（上了架也装不上）。
+- 至少要有一个 `tool` 步骤；纯 `agent` / 纯人工流程不允许上架。
+- listing `version` 必须等于 `definition.version`；**同版本号不能换内容**（hash 拦），改定义就升版本。
+- `distribution` 缺省 `entitlement`，授权型免审核；`public` 走提交审核。
+- **不依赖界面上手编**：团队扩展里的「作业流程（SOP）」页是只读查看；定义由扩展方/交付方作为版本化文件维护，经脚本或接口上架，后续可由内部 Agent 生成新版本。
+
+#### 交付：角色引用 → 安装物化
+
+角色 `agentConfig.sopRefs` 支持三种声明：`"lims.sample-intake"`、`{ "sopCode": "…" }`、冻结引用 `{ "sourceSopCode", "resourceId", "versionPin" }`。
+
+- 角色上架时解析成冻结引用；引用的 SOP 必须已上架，否则角色上架失败。
+- 买家安装角色时：先物化 SOP（写 `sop_definitions`），把 `step.tool.capabilityRef` 改写为买家本地 mcp `capabilityId`，再把角色 `sopRefs[].resourceId` 改写为买家本地 `definitionId`。
+- 任一条解析不到 → **整单失败（fail-closed）**，不保留悬空引用。这是有意为之：悬空 SOP 只会在运行时表现为「跑不动但看不出原因」。
+- 单独交付也允许：`type:'sop'` 是合法 agent 资源，可单独安装。
+
+#### 运行期
+
+- 角色 ∪ 成员的 `sopRefs` 合并去重；**空集不下发 `sop` MCP**（模型根本看不到工具）。引用未安装/未授权/已下架 → 同样 fail-closed，并把可读原因写进 overlay metadata。
+- 下发后平台内置 `sop` MCP server 暴露 5 个工具，运行时回执里显示 `sop · 5 tools`。
+- `sop.start`：`agentChannelId` 必填（取 `hub.getContext`），用 `sopRef {resourceId|code|version}` 或 `sopResourceId` 定位；不传 `idempotencyKey` 时按会话最新消息幂等。
+- `tool` 步骤由**服务端**执行并继续推进，agent 不需要（也不应该）逐步调 advance。
+- `agent` 步骤：agent 收到 handoff → `sop.status` 读 `stepToken` → 干活 → `sop.advance` 带 `expectedStep + stepToken + result`。`stepToken` 一次性，重复使用 `token_invalid`。
+- `human_gate`：停在 `waiting_human`，只有 assignee 能决策；`sop.approve` 需要 `expectedVersion`，版本不符 `version_conflict`；**agent 运行时令牌不能代批**（`gate_requires_user_decision`）。
+- 每步审计落 run 历史（`actorSubjectId` / `decision` / `decidedVia` / 时间）；卡片只是 `runView` 的投影，不持有业务真相。
+
+#### 版本与漂移
+
+- **钉 run，不钉安装**：run 启动时快照 `sopRef.version` + 定义体 hash，之后只按快照执行；市场更新不影响进行中的 run。
+- 安装侧：角色快照冻结 `versionPin`；升级角色用 `dependencies:'pin'`（按冻结版本对齐）或 `'latest'`（显式刷新到当前发布版）。
+- 交付态读 `delivery.sops[]`：`none | missing | version | config`。`version` = 市场有条目更新可升级；`config` = 本地定义版本与安装记录不一致。
+- SOP 修订号**不进扩展 `configFingerprint`**：SOP 不在扩展 manifest 里，改 SOP 不会触发「下一条消息自动重建」，要走安装/依赖刷新链。
+
+#### 验收剧本（发布方 / 交付方）
+
+1. 先把 tool 步骤要用的 MCP 上架（同发布方、已发布）。
+2. 发布 SOP：`POST /marketplace/sops/publish`，确认 `status=published`（授权型）或已进入审核。
+3. 角色勾选该 SOP 并保存；角色上架/交付时依赖项里能看到 `type:'sop'`。
+4. 买家安装角色后：`sop_definitions` 出现本地副本，`tool.capabilityRef` 已改写；角色 `sopRefs[].resourceId` = 本地 `definitionId`。
+5. 运行时回执出现 `sop · 5 tools`；对照成员（无 `sopRefs`）回执里没有 `sop`。
+6. 会话里跑一次：`sop.start` → 工具步自动执行 → 确认门卡片 → assignee 批准 → 终态 `succeeded`。
+7. 升级 SOP 版本后，交付态 `delivery.sops[].drift=version`；用 `dependencies:'latest'` 刷新后归零。
+8. 失败即停：不要手改 `sop_definitions` 或伪造 run 来「通过」。
+
+#### SOP 专项坑
+
+| 症状 | 先查 |
+|---|---|
+| 上架 400：`同发布方没有已发布的 mcp 条目` | `capabilityRef` 是否填 mcp 条目的 `sourceRef.id`；该 MCP 是否已审核发布；发布方租户是否一致 |
+| 上架 400：`空流程不允许上架` | 至少一个 `tool` 步骤（纯 `agent` / `human_gate` 不行） |
+| 同版本改内容被拒 | 设计如此；升 `version` 再发 |
+| 安装失败：`SOP tool 步骤…未解析到买家本地能力` | MCP 依赖没有一起装/授权；查依赖闭包，不要绕过 |
+| 角色装上了但模型没有 sop 工具 | `sopRefs` 为空或引用不可解析（fail-closed），看 overlay metadata 的 `reason` |
+| run 卡在门 / 审批按钮点不动 | 当前账号不是 `gate.assignee`；`expiresIn` 到期会按 `onExpire` 收敛 |
+| 模型说「已批准」但 run 没动 | agent 不能代批；确认门必须 assignee 用用户会话操作 |
+| SOP 改了老租户行为没变 | 老租户装的是旧版本；走角色升级/依赖刷新，或发新版本 |
+
 ## 3. 平台自动组装（你不需要做的事）
 
 | 环节 | 平台行为 |
@@ -202,6 +350,7 @@ export function CustomerCard({ data, onAction, context }: {
 - **安装快照**：能力声明在"安装"时固化。改 manifest 后有三条路：①正式环境**发新版本 + 审核转正 + 升级安装**（市场侧已支持「发现新版 → 显式升级」，见 PLUGIN_DEV §10）；②开发期重启 serve 后在「本地调试」移除 → 重新加入；③`mcpServers` / 凭证类改动**无需重装**，下一条消息自动重建（见下条）。**dataSchema 等非 mcp 字段的刷新走 ①/②**。
 - **自动重建（已实现）**：只有 **`mcpServers` 声明修订号 + 相关凭证修订号**进了 `configFingerprint`（`resolveExtensionDeclarationsRevision` / `resolveExtensionCredentialsRevision`，见 `src/modules/conversation-runtime/resolved-runtime-config.service.ts`）⇒ 改连接器 url/headers/env/审批清单或改凭证，**下一条消息自动重建会话生效**（N7 刷新链）。
 - **尚未纳入（2026-11-01 复核仍为真）**：`resources` / `cardTemplates` / `skills` 的声明修订号**仍不在指纹**（上面那个函数只哈希 `capabilities.mcpServers`）⇒ 新装/改卡/改技能对"已经存在的旧会话"的生效时机不确定；**验收新能力时新建会话最稳**。
+- **SOP 走自己的生效链**：SOP 不在扩展 manifest 里，修订号也不进 `configFingerprint`。改 SOP = 发新版本（同版本号禁止换内容）→ 角色升级/依赖刷新（`dependencies:'pin'|'latest'`）→ 安装物化。已启动的 `run` 钉在启动时的 `version + definitionHash` 快照上，不受后续更新影响；交付侧用 `delivery.sops[].drift` 判断是否落后。详见 §2.6。
 - **安装参数 ≠ 声明变更**：市场安装可按租户传 `config`（如对接标识），后续用 `PATCH /marketplace/my/installs/:resourceId/config` 浅合并更新（`null` 删键），**不触发重新物化**、也不改扩展声明本身。
 
 ## 6. 前端工具与 MCP Apps（另一条轨，按需）
@@ -219,5 +368,9 @@ export function CustomerCard({ data, onAction, context }: {
 | 第三方工具 401 / 403 | `secrets.*` 是否写进**正确主体**（默认档 = 成员创建者）；先直连你的 MCP server 自测（对齐 header 格式，勿猜 `Bearer` 前缀） |
 | agent 查不到数据（"不存在或无权访问"） | 服务端数据域过滤：服务身份（操作者）与数据归属是否匹配——若按"本人/协作"过滤，用数据所有者当服务身份 |
 | 改了 manifest 没生效 | 安装快照语义（§5）：重装/重加；mcpServers/凭证类改动等一条消息自动重建 |
+| 角色上架失败：`同发布方没有已发布的 mcp 条目` | SOP 的 `tool` 步骤引用了未发布 MCP，或发布方不一致；先上架 MCP，再上架 SOP（§2.6） |
+| 角色装上了但 SOP 跑不了 / `sop_unavailable` | 角色 `sopRefs` 引用的 SOP 未物化或已下架；安装必须 fail-closed，不能保留悬空引用 |
+| 模型说没有 sop 工具 | 角色/成员 `sopRefs` 为空或引用不可解析 → 平台不下发 `sop` MCP（设计如此，不是 bug） |
+| SOP 改了没生效 | 同版本号不能换内容；改定义必须升 `version`，再让角色依赖刷新到新版 |
 | 点卡没反应 | 卡动作消费方是扩展注册的前端工具 handler：`frontendTools` 为空或未注册 handler 即静默无响应（CRM 现状 `frontendTools:[]`）；`mcp.enabled:false` 不是平台侧闸门，别误判（§2.3 末两条） |
 | 不该做的事 | 把真实 token 写进 manifest/skill/日志；教 agent 编造数据"绕过"失败 |

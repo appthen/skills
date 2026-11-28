@@ -17,6 +17,7 @@
 | **写界面 / 排版 / 控件 / 主题** | [UI-CONTRACT.md](UI-CONTRACT.md) → [../references/b2b-ui-ux.md](../references/b2b-ui-ux.md) → [ui-design-quality.md](../references/ui-design-quality.md) → 范式示例 [../examples/extension-workspace/extensions/reference-crud](../examples/extension-workspace/extensions/reference-crud) | 控件尺寸、间距、主题 token、移动端折叠、首屏价值判定全过；字号 ≥12px（§9 硬约束）、CSS 体量是建议信号（§10 归因表）、列表用 Table 必须带 card list（§12） |
 | **想知道自己写的 CSS 是不是太多、字号是不是太小** | 直接跑 `node scripts/audit-ui.mjs <扩展目录>`，再回 [UI-CONTRACT.md](UI-CONTRACT.md) §8/§10 看每行该归谁 | 门禁退出码为 0；CSS 超预算或出现 <12px 字号时，知道该换组件、换原子类还是上提 SDK |
 | **把业务接给数字成员（AI 能查/能操作）** | [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) | 五张声明面（连接器/资源/卡片/领域技能/权限）写对，知道平台会自动注入、不要手写提示词 |
+| **把一条作业流程固化成可执行步骤（顺序 / 状态 / 人工确认门）** | [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) §2.6 | 分清 MCP / skill / SOP 的分工；能发布 SOP（`POST /marketplace/sops/publish`）、用角色 `sopRefs` 交付，并按剧本验收 |
 | **扩展要读你自己的后端数据（员工身份透传）** | [BACKEND-INTEGRATION.md](BACKEND-INTEGRATION.md) | 换票链路、`/identity/me` 验真、多身份切换、CORS 与安全红线 |
 | **你的 SaaS 要批量为租户开通/同步成员/发通知** | `appthen-platform-sdk` 技能（随 `@appthen/sdk-node` 包分发：`node_modules/@appthen/sdk-node/skills/appthen-platform-sdk/SKILL.md`）→ [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | 分清「用户身份」与「服务商身份」，不会把 AK/SK 放进前端 |
 | **要给租户发通知 / 消息卡片** | `appthen-platform-sdk` 技能「触达（notify）」段 → [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | `kind` 只用 text/card/resource；跨租户只能发内联卡（按钮带 `url`）；系统/机器人代发声明 `sender.ontology='system'`，真人代发别声明 |
@@ -55,7 +56,7 @@ skills/appthen-extension/
 │   ├── INDEX.md                   # ← 本文件：场景路由表
 │   ├── PLUGIN_DEV.md              # 稳定契约 v1：工作区 / manifest / 命令 / 发布五道门
 │   ├── UI-CONTRACT.md             # 视觉与容器强制契约（尺寸、间距、主题、首屏价值）
-│   ├── AGENT-INTEGRATION.md       # 扩展 ↔ 数字成员：五张声明面 + 端到端验收
+│   ├── AGENT-INTEGRATION.md       # 扩展 ↔ 数字成员：五张声明面 + SOP 驱动流程 + 端到端验收
 │   ├── PRE-DEV-INTERROGATION.md   # 立项前拷问审查：三张清单 + A/B/C 成本分级
 │   ├── BACKEND-INTEGRATION.md     # 自有后端接入：换票 / 多身份 / CORS / 安全红线
 │   └── contracts/                 # 平台契约只读快照（见 §2）

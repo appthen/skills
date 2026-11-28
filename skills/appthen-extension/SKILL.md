@@ -34,6 +34,7 @@ Read these files when needed:
 - **扩展要读写自有业务后端（自有登录 / 权限 / 多身份切换）时，先读 [docs/BACKEND-INTEGRATION.md](docs/BACKEND-INTEGRATION.md)**：先判形态（平台能力 / 用户身份透传 / 服务商代运营），再走 `ctx.auth.getAccessToken()` → 自有后端 `POST …/sso/exchange` → `GET /identity/me` 验真的链路；含多身份切换、CORS、安全红线与最小验收清单。**不要自己验平台 token 的签名，平台也没有 JWKS / introspect。**
 - **接到"把某业务系统／模块做成扩展"的需求时，先读 [docs/PRE-DEV-INTERROGATION.md](docs/PRE-DEV-INTERROGATION.md) 并跑完立项前拷问审查**：先读业务文档 → **后端代码**（实体/字段注释/枚举/**索引**/DTO）→ 现有前端 → 平台契约，再用五个拷问（该不该存在 / 有没有意义 / 缺什么 / 是不是真的 / 代价多大）产出**质疑 · 缺口 · 增量**三张清单，按 A/B/C 成本分级。**每一条意见必须带证据（文件／行号／字段名），禁止打钩式评审。** 未通过审查不得进入界面设计。
 - **要把扩展接给数字成员（人 ↔ agent ↔ 业务：连接器 / 领域资源 / 消息卡片 / 领域技能（连接器 = MCP 协议的远端服务））时，先读 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md)**：五张声明面、平台自动组装（提示词/工具/审批/凭证全部自动，不要手写提示词）、端到端验收剧本与实测坑清单。
+- **要把一条稳定作业流程固化成可执行、可审计的步骤（顺序 / 状态 / 人工确认门）时，读 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6**：SOP 是**独立市场条目**，不在 manifest 的五张声明面里；包含 SOP / skill / MCP 的分工、定义 schema、`POST /marketplace/sops/publish`、角色 `sopRefs` 交付与验收剧本。
 - 实现 UI 前，读取通用质量基线 [ui-design-quality.md](references/ui-design-quality.md)。
 - 实现 UI 前，先读 [docs/UI-CONTRACT.md](docs/UI-CONTRACT.md)：控件尺寸体系（默认 32px 档）、主题变量使用和布局断点是强制契约；§5 视觉质量与微交互基线（含「色彩层级：不得整屏灰」门禁）、§6 样式与组件技术路线（shadcn + Tailwind + SDK 组件边界、cva 变体、结构红线、**§6.4 色调范式 —— 合规之后怎么把颜色真正用起来**）、**§7 容器语义与首屏价值（主面板＝模块 App 首页、判定式三问、槽位制、列表判据、移动端三档）**、**§9 字号下限（12px 硬约束，8/9/10/11px 一律禁止）**、**§10 样式体量预算（建议项，不阻断；给出允许写 CSS 的四类归因）**、**§12 列表：Table 在窄容器必须退化成 card list（`<Table cardMode>` + `TableCell label`）**（先读 §8 的「硬约束 vs 建议」判定原则） 全部是强制契约。
 - 当扩展明显属于企业管理、运营后台、专业工作台或数据密集型 B2B 场景时，再读取 [references/b2b-ui-ux.md](references/b2b-ui-ux.md)。
@@ -147,6 +148,8 @@ manifest 的 `capabilities` 块描述"这个扩展能给数字成员（agent）�
 装扩展后平台自动完成：声明聚合 → systemPrompt 追加「Extension Resources / Extension Cards / Extension Skills」段 → mcpServers 直连注入 + 审批卡 → `${{secrets.*}}` 调用前解引用。**不要手写给 agent 的提示词。**
 
 完整字段、可抄样例与端到端验收剧本（"提示词自查 → MCP 取数 → 回卡 → 回资源点开"，含实测坑清单）见 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md)。
+
+⚠️ **SOP 不属于这五张声明面**：manifest 没有 `sop` 字段。需要固定顺序 / 状态 / 人工确认的流程，SOP 作为**独立市场条目**上架，再由角色 `agentConfig.sopRefs` 引用、随角色安装物化；扩展在这里提供它依赖的 MCP（以及可选的 skill / 卡片）。分工、定义格式、上架与验收见 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6。
 
 ### 3. Register capabilities
 
@@ -482,3 +485,4 @@ Before declaring an extension complete, confirm:
 - Publish, install, and Workbench mounting were verified as separate steps.
 - **若扩展读写自有后端**：按 [BACKEND-INTEGRATION.md](docs/BACKEND-INTEGRATION.md) §9 跑完最小验收——未登录不发请求、换票成功、**切换身份后自动重换票**、登出清会话、伪造/过期 token 401 且不泄露拓扑、并发换票幂等；密钥（AK/SK、accessSecret）**不在扩展侧出现**。
 - **若含 agent 能力面（`capabilities.*`）**：按 [AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §4 跑通端到端剧本——提示词自查法确认 agent 看得到 templateId / uriTemplate，MCP 取到真实数据，回卡未编造，资源可点开；失败即停，不用注入假消息伪装通过。
+- **若交付含 SOP 驱动流程**：按 [AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6 跑通——tool 步引用的 MCP 已同发布方上架、SOP 上架成功、角色 `sopRefs` 冻结可见、安装后定义已物化且 `capabilityRef` 已改写、运行时回执出现 `sop · 5 tools`、确认门只由 assignee 决策；无 `sopRefs` 的对照成员回执里不应出现 `sop`。
