@@ -348,18 +348,43 @@ ctx.capabilities.setSidebarBadge({ viewId: 'sidebar.acme.example', badge: null }
 
 **判据**：功能必须能用 → 走浏览器基线；要让体验像原生 App → 先探测宿主能力再增强，探测不到静默回落。**不要把原生能力当唯一路径**，否则网页版用户会看到一个点了没反应的按钮。
 
-#### 6.1.1 能力矩阵（按端，已核对各端声明）
+#### 6.1.1 能力矩阵（按端，已核对各端源码）
 
-| 方法 | 用途 | 移动端 WebView | 桌面 Electron | 纯浏览器 |
+⚠️ **先读符号定义**。同一个「不可用」有四种成因，处理方式完全相反 —— 只用一个 ❌ 会让人误判成「桌面端很残、浏览器什么都没」：
+
+| 符号 | 含义 | 该怎么办 |
+|---|---|---|
+| ✅ | **native 已注册实装** | 直接调 |
+| 🌐 | **只有 web 降级**：宿主回 `method_not_found` / `not_yet_implemented` 后，由 SDK 的 `client.ts` 兜到 `webCapabilityProviders`（浏览器原生 API） | 走 SDK 能用；**手拼 `window.appthenHost.request` 拿不到**，见下方「扩展真正能拿到什么」 |
+| 🚧 | 契约声明了、native 没实现（`dispatcher` 的 `notYetImplemented` 占位） | 调了必失败（`not_yet_implemented`）；经 SDK 会转降级 |
+| ⛔ | 没有这条路径。分三种成因，别混：**端上不成立**（硬件/语义） · **平台刻意不做**（有明确理由） · **平台还没做**（可以提需求） | 走浏览器基线，或提平台需求 |
+
+| 方法 | 用途 | Android | 桌面 Electron | 纯浏览器 |
 |---|---|---|---|---|
-| `media.pickImage` | 相册/磁盘选图，**返回 dataURL** | ✅ | ✅ | ❌ 无 web 降级（SDK 明确不做） |
-| `media.captureImage` | 调起相机拍一张 | ✅ | ❌ 不注册也不声明（无摄像头） | ❌ 故意无降级 |
-| `media.previewImage` | **宿主界面**全屏看大图 | ✅ 原生看图 | ❌ 桌面看图是编辑器/浏览器的事 | ❌ 页面自己兜底 |
-| `voice.speak` / `voice.stopSpeaking` | 系统 TTS 播报（音色随设备走） | ✅ expo-speech | ❌ | ❌ 浏览器自己用 `speechSynthesis` |
-| `voice.tts.speak` / `voice.tts.stop` | 产品 TTS（后端合成，音色统一） | ✅ 仅 Android 且原生模块在 | ❌ | ❌ 回落 `product-web`（页面直连后端取音频自己播） |
-| `voice.asr.*` | 产品级流式 ASR | ✅ 仅 Android | ❌ | ❌ 故意无降级 |
+| `media.pickImage` | 相册/磁盘选图，**返回 dataURL** | ✅ expo-image-picker | ✅ `dialog.showOpenDialog` + `nativeImage` | ⛔ 无降级（体积/默认值要复用 `media.ts`，反向 import 会成环形依赖，SDK 明确先不做） |
+| `media.captureImage` | 调起相机拍一张 | ✅ expo-image-picker | ⛔ **平台没做**：注释口径是「没摄像头就不声明」，但 Electron 用 `getUserMedia` 拍得到 | ⛔ 刻意不做（`getUserMedia` 拿到的是视频流，不是「拍一张给我文件」的语义） |
+| `media.previewImage` | **宿主界面**全屏看大图 | ✅ react-native-image-viewing | ⛔ 刻意不做：桌面看图是编辑器/浏览器的事 | ⛔ 页面自己 lightbox 兜底 |
+| `voice.speak` / `voice.stopSpeaking` | 系统 TTS 播报（音色随设备走） | ✅ expo-speech | 🌐 **`speechSynthesis`**（桌面壳 `grep -r voice` 零命中，靠降级） | 🌐 `speechSynthesis` |
+| `voice.listen` / `voice.stopListening` | 系统听写（说话→文字） | 🚧 声明了但 `modules/appthen-stt` 零 `.kt`，恒失败 | 🌐 `webkitSpeechRecognition`（⚠️ Electron 缺 Google API key，多数机器实际不可用） | 🌐 `webkitSpeechRecognition`（Chrome 可用） |
+| `voice.tts.speak` / `voice.tts.stop` | 产品 TTS（后端合成，音色统一） | ✅ 仅 Android 且 `AppthenVoiceTts` 模块在 | ⛔ 未实现，且**刻意不做 web 降级** | ⛔ 刻意不做：让 `speechSynthesis` 兜底会骗用户以为在听产品音色；页面自走 `product-web`（直连 `/voice-runtime/tts` 取音频自己播） |
+| `voice.asr.*` | 产品级流式 ASR | ✅ 仅 Android 且 `AppthenVoiceAsr` 模块在 | ⛔ 未实现 | ⛔ 故意无降级 |
+| `voice.wakeup` | 常驻唤醒 | 🚧 声明了未实现 | ⛔ | ⛔ |
 | **播放已有音频文件** | 播 mp3/m4a/wav | 无宿主方法 → 页面 `<audio>` / `new Audio()` | 同左 | 同左 |
 | **录一段音频拿到字节** | 当附件发出去 | 页面 `MediaRecorder` | 同左 | 同左 |
+
+两端前提：移动端的媒体与语音能力**只在原生模块真挂上时才进握手**（`appthenHostCapabilitiesForRuntime()`）—— 声明与实装必须配对，否则就是「页面显示入口、点下去必失败」的假能力。**目前没有 iOS 壳**（全仓零 `.swift`），所以按端只有 Android / 桌面 / 浏览器。
+
+**对扩展最要紧的一张表：扩展真正能拿到什么。**
+
+扩展工作区不依赖 `@appthen/host-sdk`，而 `@appthen/vibe-workspace` 的 exports map 里**没有暴露 `appthenRequest` 的出口**（`./host-services` 只有 auth / subject / responsive 那些）。所以扩展**只能手拼 `window.appthenHost.request`** —— 手拼就**绕过了降级层**，上表 🌐 那一档对扩展等于 ⛔：
+
+| 端 | 扩展手拼能拿到的媒体 / 语音方法 |
+|---|---|
+| Android | `media.pickImage` / `captureImage` / `previewImage`、`voice.speak` / `stopSpeaking`；`voice.asr.*` / `voice.tts.*` 仅在原生模块挂上时 |
+| 桌面 | **只有 `media.pickImage`**（`desktop-client` 的 `desktopHostCapabilities` + 注册表里没有 voice 域，`grep -r voice` 零命中） |
+| 纯浏览器 | **一个都没有**（没有 `window.appthenHost`）→ 只能走浏览器基线 |
+
+这就是「缺口看起来很大」的真正结构：**不是端上做不到，而是降级层长在 SDK 里、扩展够不着 SDK**。所以 §6.1.5 的第一条建议是补一个带降级的 `hostRequest` 出口，而不是只补 `media`。
 
 两条最容易误解的事实：
 
@@ -407,6 +432,20 @@ async function hostRequest<T>(method: string, params?: unknown, timeoutMs?: numb
   });
   if (!res?.ok) throw (res?.error ?? { code: 'internal_error', message: '宿主无响应', retryable: false });
   return res.result as T;
+}
+```
+
+⚠️ **这份手拼版没有 web 降级**（§6.1.1 的 🌐 档）。`appthenRequest` 在 `method_not_found` / `not_yet_implemented` 时会自己兜到浏览器 API，手拼版拿到的就是那个失败码。所以 `voice.speak` 在桌面端、`voice.listen` 在任何端，用这份封装调都是**直接失败**，不是「应该能用但坏了」。要用就先自己补一个浏览器分支：
+
+```ts
+async function speak(text: string): Promise<void> {
+  if (!(await hostCapabilities()).has('voice.speak')) {
+    // 桌面端与纯浏览器都落在这里：浏览器 API 本来就有，别把它算成「不支持」
+    if (!('speechSynthesis' in window)) throw { code: 'web_unavailable', message: '当前环境不支持语音播报', retryable: false };
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    return;
+  }
+  await hostRequest('voice.speak', { text }, HUMAN_TIMEOUT_MS);
 }
 ```
 
@@ -486,7 +525,11 @@ rec.start(); // 结束时 rec.stop()
 - 要用原生能力，必须像 §6.1.3 那样自己写 ~30 行封装（照抄，不要自己发明信封字段）；
 - 能力矩阵与默认值以本节为准，**平台 SDK 的 `packages/appthen-host-sdk/src/media.ts` / `voice.ts` / `tts.ts` 是权威源**，两者不一致时以 SDK 代码为准并回来更新本节。
 
-建议的平台补充（写成扩展需求前先跟平台方确认）：出一个 `@appthen/vibe-workspace/media`，把 `pickImage` / `captureImage` / `previewImage` 连同**能力探测**与**正确超时**封装好，让扩展不再手拼信封——手拼必然有人漏掉 `timeoutMs`，那就是下一个「点了没反应」。
+建议的平台补充（写成扩展需求前先跟平台方确认），按价值排序：
+
+1. **`@appthen/vibe-workspace/host`：暴露带降级的 `hostRequest`**（就是 `client.ts` 里那个 `appthenRequest`）。这是最大的一块 —— 手拼信封拿到的是「native 实装」这一层，而 SDK 里那层 web 降级（`speechSynthesis` / `SpeechRecognition` / `navigator.clipboard` / `navigator.share`）**只有走 SDK 才生效**。不补这个出口，扩展在桌面端和浏览器里会平白少掉一批本来能用的能力（见 §6.1.1 的 🌐 档）。
+2. **`@appthen/vibe-workspace/media`：`pickImage` / `captureImage` / `previewImage` 的类型化封装**，连**能力探测**与**正确超时**一起带上。手拼必然有人漏掉 `timeoutMs`，那就是下一个「点了没反应」。
+3. 若短期不补出口：至少在 SDK 里导出一份**可复制的最小实现**（本文件 §6.1.3），并明确「手拼版没有降级」，别让每个扩展自己发现这件事。
 
 ## 7. 路由和页签
 
