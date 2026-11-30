@@ -35,6 +35,7 @@ Read these files when needed:
 - **接到"把某业务系统／模块做成扩展"的需求时，先读 [docs/PRE-DEV-INTERROGATION.md](docs/PRE-DEV-INTERROGATION.md) 并跑完立项前拷问审查**：先读业务文档 → **后端代码**（实体/字段注释/枚举/**索引**/DTO）→ 现有前端 → 平台契约，再用五个拷问（该不该存在 / 有没有意义 / 缺什么 / 是不是真的 / 代价多大）产出**质疑 · 缺口 · 增量**三张清单，按 A/B/C 成本分级。**每一条意见必须带证据（文件／行号／字段名），禁止打钩式评审。** 未通过审查不得进入界面设计。
 - **要把扩展接给数字成员（人 ↔ agent ↔ 业务：连接器 / 领域资源 / 消息卡片 / 领域技能（连接器 = MCP 协议的远端服务））时，先读 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md)**：五张声明面、平台自动组装（提示词/工具/审批/凭证全部自动，不要手写提示词）、端到端验收剧本与实测坑清单。
 - **要把一条稳定作业流程固化成可执行、可审计的步骤（顺序 / 状态 / 人工确认门）时，读 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6**：SOP 是**独立市场条目**，不在 manifest 的五张声明面里；包含 SOP / skill / MCP 的分工、定义 schema、`POST /marketplace/sops/publish`、角色 `sopRefs` 交付与验收剧本。
+- **要做选图 / 拍照 / 看大图 / 播放音频 / 录音时，先读 [docs/PLUGIN_DEV.md](docs/PLUGIN_DEV.md) §6.1（图片、音频与语音 · 媒体能力索引）**：先把两档分清 —— **浏览器基线**（`<input type=file>` / `new Audio()` / `getUserMedia` + `MediaRecorder`，任何端都可用）和**宿主原生能力**（`media.pickImage` / `media.captureImage` / `media.previewImage` / `voice.speak` / `voice.tts.*` / `voice.asr.*`，按端不同，**纯浏览器里 `window.appthenHost` 不存在**）。§6.1 给了能力矩阵（哪个方法在哪个端真的有）、探测写法（只看握手 `host.handshake`，**不要** try/catch `method_not_found` 当探测，也**不要**按 `hostKind === 'android'` 硬分支）、`hostRequest` 的完整信封、5 分钟人类超时、以及 8 条实测坑。两条最容易误解的事实：**音频字节刻意不过桥**（`voice.speak` 的入参是文字，不是音频；要播已有音频用页面 `<audio>`），**ASR 只产出文本**（不返回音频）。原生拿不到就静默回落，不要留一个点了没反应的按钮。
 - 实现 UI 前，读取通用质量基线 [ui-design-quality.md](references/ui-design-quality.md)。
 - 实现 UI 前，先读 [docs/UI-CONTRACT.md](docs/UI-CONTRACT.md)：控件尺寸体系（默认 32px 档）、主题变量使用和布局断点是强制契约；§5 视觉质量与微交互基线（含「色彩层级：不得整屏灰」门禁）、§6 样式与组件技术路线（shadcn + Tailwind + SDK 组件边界、cva 变体、结构红线、**§6.4 色调范式 —— 合规之后怎么把颜色真正用起来**）、**§7 容器语义与首屏价值（主面板＝模块 App 首页、判定式三问、槽位制、列表判据、移动端三档）**、**§9 字号下限（12px 硬约束，8/9/10/11px 一律禁止）**、**§10 样式体量预算（建议项，不阻断；给出允许写 CSS 的四类归因）**、**§12 列表：Table 在窄容器必须退化成 card list（`<Table cardMode>` + `TableCell label`）**（先读 §8 的「硬约束 vs 建议」判定原则） 全部是强制契约。
 - 当扩展明显属于企业管理、运营后台、专业工作台或数据密集型 B2B 场景时，再读取 [references/b2b-ui-ux.md](references/b2b-ui-ux.md)。
@@ -161,7 +162,7 @@ Use public APIs only:
 - `ctx.capabilities.registerFrontendToolHandler`
 - `ctx.capabilities.setSidebarBadge`
 - `ctx.capabilities.setEditorTabBadge`
-- `ctx.views.openEditor` / `ctx.views.setTitle`
+- `ctx.views.openEditor` / `ctx.views.closeEditor` / `ctx.views.setCloseGuard` / `ctx.views.setTitle`
 - `ctx.links.create` / `ctx.links.open`
 - `ctx.runtime` and `ctx.auth`
 
@@ -202,7 +203,7 @@ Use `ctx.links` to create and open shareable links. Do not hand-build tenant, wo
 
 ### 5. Apply UI and mobile rules
 
-- Use shared dialogs and drawers from `@appthen/vibe-workspace/overlay` when they fit; custom presentation is allowed when the business interaction genuinely needs it.
+- **先选浮层形态，再写界面**：资源详情/对象配置做成独立视图 + `presentation: 'overlay'`（抽屉），复杂表单/向导用 `presentation: 'modal'`（居中弹层）；只有确认框、行内选择器这类没有独立视图价值的交互，才用 `@appthen/vibe-workspace/overlay` 的 `WorkbenchDialog` / `WorkbenchDrawer`。关闭入口归宿主（Esc / 遮罩 / X / 浏览器后退），脏状态用 `ctx.views.setCloseGuard` 拦截。字段与代码样例见 [PLUGIN_DEV.md](docs/PLUGIN_DEV.md) §9。
 - Give field groups and action groups explicit `gap-2`, `gap-3`, or `gap-4`; adjacent elements do not get reliable spacing automatically.
 - Use `min-width: 0` and `max-width: 100%` on inputs and flexible columns.
 - Treat mobile as a first-class use case for office extensions. Adapt information density and interaction structure instead of merely shrinking desktop CSS.
@@ -219,7 +220,7 @@ Themes belong to Workbench configuration. For offline development, define them i
 
 **实现默认路径**——把这个项目当普通 `shadcn + Tailwind` 项目来写，优先使用共享组件和 Tailwind utility classes；同时必须遵守下方的主题联动规则。
 
-**唯一范式**：`examples/extension-workspace/extensions/reference-crud`（**0 行 CSS、0 内联 style**，覆盖主面板 + 列表 + 详情抽屉 + 五态）。
+**唯一范式**：`examples/extension-workspace/extensions/reference-crud`（**0 行 CSS、0 内联 style**，覆盖主面板 + 列表 + 详情浮层（视图抽屉，含脏状态守卫）+ 五态）。
 同目录下 `graph-modeling-studio`、`workbench-kit` 是**历史遗留**，违反现行契约（大量 `var(--vscode-*)` 与内联样式、11px 字号），**不得作为范式照抄**。
 
 - ✅ 优先使用 Tailwind utility classes 配合 shadcn 语义类:`bg-background` / `text-foreground` / `bg-primary` / `text-primary-foreground` / `bg-card` / `border-border` / `bg-muted` / `text-muted-foreground` / `bg-accent` / `text-destructive`
@@ -299,16 +300,18 @@ default / secondary / destructive / outline 四个**通用**槽位，其中 `out
 | --- | --- | --- |
 | 模块主面板（当前通常注册为 Sidebar view） | 模块当前状态（真实数据/进度）、需优先关注的内容、直达动作 | 退化成"点击这里打开某某"的入口页；把 B 端 KPI 模板套到所有场景 |
 | Editor 主面板 | 可持续浏览的列表、搜索、筛选、排序、分页、批量操作、数据对比和统计 | 不要把所有内容都强行拆成 Editor；主面板本身就是模块的第一工作台 |
-| Dialog | 确认、警告、删除、短流程、少量字段编辑，用户需要立刻完成或取消 | 长详情、长表单、多步骤流程不适合 Dialog |
-| Drawer | 单条记录详情、上下文辅助编辑、筛选条件，以及不打断当前任务的中等复杂操作 | 不要让 Drawer 变成完整业务主页或跨步骤主流程 |
+| 视图抽屉（`presentation: 'overlay'`） | 单条记录详情、对象配置、上下文辅助编辑，以及不打断当前任务的中等复杂操作 | 有 URL 身份：可被深链/指令打开，所以不要往里面塞跨步骤主流程 |
+| 视图弹窗（`presentation: 'modal'`） | 复杂表单、向导（阻塞、一次做完） | 手机上整屏阻塞，别指望半屏；刷新后不恢复 |
+| Dialog 原语 | 确认、警告、删除、短流程、少量字段编辑，用户需要立刻完成或取消 | 长详情、长表单、多步骤流程不适合 Dialog |
+| Drawer 原语 | 轻量上下文编辑、筛选条件（没有独立视图价值） | 不要让 Drawer 变成完整业务主页或跨步骤主流程 |
 
 产品判断:
 
 - 模块主面板应像一个移动 App 的首页或 Tab 页面：用户打开后直接得到核心状态、关键数据、入口和下一步行动。它可以包含部分列表，不是只能放导航。
 - 主面板的信息取舍由业务价值决定：数据概览、菜单入口、数据摘要、待办和部分结果集可以组合；不要为了“结构纯粹”牺牲首屏价值。
 - Sidebar、Editor、Drawer 是当前工作台的承载方式，不要把这些名称误解成固定的视觉模板。Agent 应先判断用户是在浏览模块首页、持续处理数据，还是临时查看上下文。
-- 单条记录详情通常适合 Drawer，并尽量保留原列表的筛选、排序、滚动和选中上下文；但如果详情本身是独立的长期工作流，可以升级为 Editor。
-- 新建/编辑表单字段少、步骤单一时可用 Dialog；字段较多但仍依赖当前列表上下文时可用 Drawer；多步骤或长期编辑时可用独立 Editor。这里是推荐分流，不是机械规则。
+- 单条记录详情通常适合视图抽屉（`presentation: 'overlay'`），并尽量保留原列表的筛选、排序、滚动和选中上下文；抽屉默认压遮罩、点空白处关闭，关掉即回到原列表。只有详情不遮挡列表且确实需要边看列表边看详情时，才显式传 `overlay.blocking: false`。如果详情本身是独立的长期工作流，可以升级为 Editor 页签。
+- 新建/编辑表单字段少、步骤单一时可用 Dialog 原语；字段多但仍依赖当前列表上下文时用视图抽屉；多步骤或长期编辑时用视图弹窗（`presentation: 'modal'`）或独立 Editor。这里是推荐分流，不是机械规则。
 - 宽屏可以选择高信息密度的表格，方便专业用户比较和批量处理；窄屏可以选择卡片列表、分组列表或其他更适合触控和扫描的结构。卡片和表格并存是常见解，但不是强制要求。
 - 筛选、批量操作、状态摘要和快捷入口应服务于主任务。筛选在宽屏可常驻，在窄屏可收进 Drawer；批量操作通常留在主面板，不要让用户逐条打开详情完成批量工作。
 - 共享组件是推荐的默认路径，不是禁止定制。优先使用 `vibe-workspace` 提供的基础能力；当业务需要独特交互或视觉表达时允许扩展封装和定制，但不要无理由复制已有基础能力。
@@ -479,6 +482,7 @@ Before declaring an extension complete, confirm:
 - **同排控件高度一致**（UI-CONTRACT §1 规则 6）：数一遍每个工具条/筛排 flex 行内每个交互控件的实际高度（Input/Select/Button），全部相等（默认 32px）才算过；`sm`（28px）只允许整排统一降档，禁止混排。
 - **页签不贴线**（UI-CONTRACT §3）：胶囊 `TabsList` 与相邻分隔线、分隔线与下一节内容三个间距同一节奏（配方 12px），`pb-0` 贴边写法不合格。
 - Dialogs, drawers, forms, icons, themes, loading, empty, and error states follow the host contract.
+- **浮层契约检查**（PLUGIN_DEV §9）：详情/配置走视图抽屉、复杂表单走视图弹窗，没有把整页塞进 Dialog；没有自绘右上角 X；`props` 只含原始值（否则刷新后不恢复）；有脏状态时注册了 `setCloseGuard` 并给出"继续编辑 / 放弃并关闭"。
 - **容器语义检查**（UI-CONTRACT §7）：主面板是模块 App 首页而非入口菜单页；首屏三问（有真实状态 / 有直达动作 / 零假入口）全过；**主面板每一节过了 §7.7 四问**（谓词 / 动作必过，增量 / 命中加分——固定前 N 条的"已启用项目"式镜像列表必删）；列表或为应用主体、或 ≤1/3 首屏且 ≤320px；降到移动端 30% 抽屉档位仍成立。
 - **Theme/Tailwind implementation checked** (§5.1): 使用语义主题 token，未用 `dark:` 冒充主题适配，动态 class 可被编译；有现成工具时推荐补充浅色、深色及必要的品牌主题切换验证，不因缺少工具阻塞交付。
 - **UI/UX quality baseline checked** (§5.5): 产品视觉、交互、多端适配和状态验收已完成；没有把样例扩展当成唯一模板。

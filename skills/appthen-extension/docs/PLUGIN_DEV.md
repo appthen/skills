@@ -316,6 +316,8 @@ ctx.capabilities.setSidebarBadge({ viewId: 'sidebar.acme.example', badge: null }
 - `ctx.capabilities.setSidebarBadge`
 - `ctx.capabilities.setEditorTabBadge`
 - `ctx.views.openEditor`
+- `ctx.views.closeEditor`
+- `ctx.views.setCloseGuard`
 - `ctx.views.setTitle`
 - `ctx.links.create`
 - `ctx.links.createAbsolute`
@@ -333,11 +335,164 @@ ctx.capabilities.setSidebarBadge({ viewId: 'sidebar.acme.example', badge: null }
 
 外部扩展不应注册或打开 `mainView`。完整业务页面统一用编辑器页签承载。
 
+### 6.1 图片、音频与语音（媒体能力索引）
+
+媒体需求先分清**两档**，别一上来就找宿主能力：
+
+| | 浏览器基线（永远可用） | 宿主原生能力（更好，按端不同） |
+|---|---|---|
+| 依赖 | 标准 Web API（`<input type=file>` / `<img>` / `<audio>` / `MediaRecorder` / `AudioContext`） | `window.appthenHost` + 握手 `capabilities` |
+| 在哪些端生效 | **全部**：网页版、桌面端、移动端 WebView | 仅客户端壳。**纯浏览器没有 `appthenHost`**（`localhost:3000` 实测 `window.appthenHost === undefined`） |
+| 体验 | 文件选择器、网页播放器、自绘浮层 | 相册 / 相机 / 系统级看图 / 窗口切走也照播 |
+| 契约稳定性 | 稳定（Web 标准） | ⚠️ **未纳入扩展稳定契约**，见 §6.1.5 |
+
+**判据**：功能必须能用 → 走浏览器基线；要让体验像原生 App → 先探测宿主能力再增强，探测不到静默回落。**不要把原生能力当唯一路径**，否则网页版用户会看到一个点了没反应的按钮。
+
+#### 6.1.1 能力矩阵（按端，已核对各端声明）
+
+| 方法 | 用途 | 移动端 WebView | 桌面 Electron | 纯浏览器 |
+|---|---|---|---|---|
+| `media.pickImage` | 相册/磁盘选图，**返回 dataURL** | ✅ | ✅ | ❌ 无 web 降级（SDK 明确不做） |
+| `media.captureImage` | 调起相机拍一张 | ✅ | ❌ 不注册也不声明（无摄像头） | ❌ 故意无降级 |
+| `media.previewImage` | **宿主界面**全屏看大图 | ✅ 原生看图 | ❌ 桌面看图是编辑器/浏览器的事 | ❌ 页面自己兜底 |
+| `voice.speak` / `voice.stopSpeaking` | 系统 TTS 播报（音色随设备走） | ✅ expo-speech | ❌ | ❌ 浏览器自己用 `speechSynthesis` |
+| `voice.tts.speak` / `voice.tts.stop` | 产品 TTS（后端合成，音色统一） | ✅ 仅 Android 且原生模块在 | ❌ | ❌ 回落 `product-web`（页面直连后端取音频自己播） |
+| `voice.asr.*` | 产品级流式 ASR | ✅ 仅 Android | ❌ | ❌ 故意无降级 |
+| **播放已有音频文件** | 播 mp3/m4a/wav | 无宿主方法 → 页面 `<audio>` / `new Audio()` | 同左 | 同左 |
+| **录一段音频拿到字节** | 当附件发出去 | 页面 `MediaRecorder` | 同左 | 同左 |
+
+两条最容易误解的事实：
+
+1. **没有任何宿主方法「把音频文件播出来」。** `voice.speak` / `voice.tts.*` 的入参是**文字**（命令，不是数据），语义是「你念给我听」。要播用户上传的 mp3，页面自己用 `<audio>`。原因是音频字节**刻意不进桥**（见平台 SDK `tts.ts` 开头「音频为什么不进桥」：体积膨胀 33%、跨 WebView 生命周期、自动播放策略三件事全在页面侧更好解）。
+2. **`voice.asr.*` 不产出音频文件。** 它产出**文本**；音频在 native 内部直达后端，页面从不接触字节。要「录一段发给别人」，用 `MediaRecorder`。
+
+#### 6.1.2 能力探测：只看握手，不要用异常当探测
+
+```ts
+// ✅ 一次握手 + 缓存
+let capsP: Promise<Set<string>> | null = null;
+export function hostCapabilities(): Promise<Set<string>> {
+  capsP ??= hostRequest<{ capabilities: string[] }>('host.handshake')
+    .then((r) => new Set(r.capabilities))
+    .catch(() => new Set<string>()); // 没有 appthenHost ⇒ 空集，等价「全不支持」
+  return capsP;
+}
+
+// ❌ 不要这样当探测
+try { await hostRequest('media.previewImage', { url }); }
+catch { /* 以为这是「没这能力」 */ }
+```
+
+后者每次打开图片都先失败一次，失败码还会混进错误监控，把「终端没这个能力」误报成「预览坏了」——这是平台 SDK 注释里点名的坑。同理，**不要**用 `hostKind === 'android'` 硬分支：能力不是按平台名分类的，是按实装分类的（同一台 Android，装了旧 APK 就没有 `voice.tts.*`）。
+
+#### 6.1.3 最小可用写法
+
+**宿主桥信封**（扩展目前要自己封装 ~30 行，理由见 §6.1.5）：
+
+```ts
+type HostError = { code: string; message: string; retryable?: boolean };
+/** 等人，不是等网络。默认 15s 会让「用户正在相册里翻找」变成 host_timeout。 */
+const HUMAN_TIMEOUT_MS = 5 * 60_000;
+
+async function hostRequest<T>(method: string, params?: unknown, timeoutMs?: number): Promise<T> {
+  const host = (window as any).appthenHost;
+  if (!host) throw { code: 'host_unavailable', message: '当前终端没有宿主桥', retryable: false } satisfies HostError;
+  const res = await host.request({
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    version: 1,
+    method,
+    params,
+    context: {},
+    timeoutMs, // undefined 会被 JSON.stringify 丢掉 ⇒ 用注入脚本的 15s 默认
+  });
+  if (!res?.ok) throw (res?.error ?? { code: 'internal_error', message: '宿主无响应', retryable: false });
+  return res.result as T;
+}
+```
+
+**选图（原生优先，回落浏览器）**：
+
+```ts
+export interface PickedAsset {
+  id: string; name: string; mimeType: string; size: number;   // size 是解码后字节数，不是 base64 长度
+  width?: number; height?: number;
+  dataUrl: string;                                            // data:<mime>;base64,... → fetch 即可得 Blob
+}
+
+export async function pickImages(params?: {
+  multiple?: boolean; maxDimension?: number; quality?: number; maxBytes?: number;
+}): Promise<File[] | null> {
+  if (!(await hostCapabilities()).has('media.pickImage')) return null; // ← 调用方走浏览器基线
+  const res = await hostRequest<{ canceled: boolean; assets: PickedAsset[] }>(
+    'media.pickImage',
+    { multiple: true, maxDimension: 1600, quality: 0.8, ...params }, // 与 SDK 默认值一致
+    HUMAN_TIMEOUT_MS,
+  );
+  if (res.canceled) return [];                                        // 取消是正常结果，不是错误
+  return Promise.all(res.assets.map(async (a) => {
+    const blob = await (await fetch(a.dataUrl)).blob();
+    return new File([blob], a.name, { type: a.mimeType || blob.type });
+  }));
+}
+```
+
+**浏览器基线（任何端都能跑，永远要有这条兜底）**：
+
+```ts
+// 选图
+const input = document.createElement('input');
+input.type = 'file'; input.accept = 'image/*'; input.multiple = true;
+input.onchange = () => {
+  const files = Array.from(input.files ?? []);
+  // 预览：URL.createObjectURL(file)；用完记得 URL.revokeObjectURL
+};
+input.click();
+
+// 播放已有音频（不需要插进 DOM）
+const audio = new Audio(url);
+audio.play().catch(() => { /* 自动播放被拒：必须由用户手势触发 play() */ });
+
+// 录音（要 https 或 localhost；结束务必停 tracks，否则录音指示常亮）
+const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+const rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+const chunks: Blob[] = [];
+rec.ondataavailable = (e) => chunks.push(e.data);
+rec.onstop = () => {
+  const blob = new Blob(chunks, { type: rec.mimeType });
+  stream.getTracks().forEach((t) => t.stop());
+  // blob → File → 上传
+};
+rec.start(); // 结束时 rec.stop()
+```
+
+**看图**：移动端优先 `media.previewImage({ url, name, caption })`（Promise 在**用户关闭预览后**才 resolve；私有附件必须是宿主能独立取到的直链，只对页面会话有效的地址宿主取不到会白屏）。网页/桌面端自己渲染全屏浮层时**用成熟库**（宿主的看图用的是 `yet-another-react-lightbox`），不要手写捏合/双击/拖拽手势——那是一条独立的产品线。
+
+#### 6.1.4 坑（每条都有出处，不是猜测）
+
+1. **人等的能力必须显式给 5 分钟超时**。注入脚本默认 15s：用户在相册里翻找、对着现场对焦，几十秒很正常，吃默认值就是「人还在选，请求已判死」。SDK 的常量叫 `humanInteractionTimeoutMs`。
+2. **dataURL 过桥有体积硬上限**。base64 比原字节大 ~33%，一张 6MB 原图过桥就是 ~8MB 字符串。默认已经缩放 1600 + 质量 0.8 + 上限 6MB；超限**明确失败**（`file_too_large`），不静默降质（静默降质会让用户以为「传上去的就是清晰的」）。
+3. **`mimeType` 可能说谎**。移动端在「只压缩不缩放」的分支里会返回**原图**的 mime 而字节其实是 JPEG；桌面端拿不到源 mime，只能按扩展名猜。要保透明（PNG）就按**文件头魔数**判，读不到再退回 mime/扩展名。
+4. **取消不是错误**。`canceled: true` 与抛异常是两件事：前者什么都不用做，后者要提示。混成一个 try 的后果是「用户点了取消」弹出红色错误。
+5. **文件名只有桌面端能拼出来**，移动端 native 抛什么就是什么。所以 `error.message` **只可展示，禁止解析**；要文件信息用 `asset.name` / `asset.size`。
+6. **按 `retryable` 分流，不要按 `code` 白名单硬编码**。`permission_denied` 只在移动端出现，恰恰是**用户唯一能自己修好**的失败（点一下授权）——硬编码 case 列表会把它掉进 default。
+7. **浏览器自动播放策略**：无用户手势的 `play()` 会被拒。播报/播放必须由点击触发，或在已被手势解锁的音频上下文里进行。
+8. **`permission_denied` / `file_too_large` 不可降级**：换一条实现路径（native → web）不会让权限变通、字节变小。它们不在 SDK 的可降级错误码白名单里，别指望自动回落。
+
+#### 6.1.5 平台缺口（如实登记，别各自发明）
+
+`@appthen/vibe-workspace` **没有** `./media` 公开出口，也没有把 `./voice` 打进 exports map（`audioSession` / `voicePlayback` 目前只有宿主内部插件能用）。扩展工作区也只依赖 `@appthen/vibe-workspace`，**不依赖** `@appthen/host-sdk`，所以：
+
+- 现在能稳定拿到的只有**浏览器基线**；
+- 要用原生能力，必须像 §6.1.3 那样自己写 ~30 行封装（照抄，不要自己发明信封字段）；
+- 能力矩阵与默认值以本节为准，**平台 SDK 的 `packages/appthen-host-sdk/src/media.ts` / `voice.ts` / `tts.ts` 是权威源**，两者不一致时以 SDK 代码为准并回来更新本节。
+
+建议的平台补充（写成扩展需求前先跟平台方确认）：出一个 `@appthen/vibe-workspace/media`，把 `pickImage` / `captureImage` / `previewImage` 连同**能力探测**与**正确超时**封装好，让扩展不再手拼信封——手拼必然有人漏掉 `timeoutMs`，那就是下一个「点了没反应」。
+
 ## 7. 路由和页签
 
 扩展视图必须使用稳定 `routeKey`。页签的 `props` 只能包含可序列化数据；同一个逻辑资源必须使用稳定 `key`，避免重复页签。
 
-页签标题三层，优先级 `setTitle > titleFor(props) > 静态 title > viewId 末段`：
+页签标题三层，优先级 `setTitle > titleFor(props) > 静态 title > viewId 末段`。`openEditor` 的 `title` 是**可选**的：不传就按 `props.title` → viewId 末段回落；浮层（抽屉/弹窗）和页签共用这一套标题管线，`setTitle` 一次同时改两处。视图注册示例：
 
 ```tsx
 ctx.capabilities.registerEditorView({
@@ -396,10 +551,49 @@ const link = ctx.links.createAbsolute({
 
 可运行参考在离线工作区 Workbench Kit 的“多栏工作区与移动端折叠规范”页签。
 
-## 9. Dialog、Drawer 和沙箱
+## 9. 浮层：视图化抽屉 / 弹窗，与 Dialog、Drawer 原语
 
-- Dialog 用于确认、创建、编辑和权限变更等聚焦任务。
-- Drawer 用于详情、筛选、分享和配置等上下文任务。
+> 需要 `@appthen/vibe-workspace` ≥ `0.1.18`。`0.1.17` 及更早的 npm 版本里 `openEditor` 没有 `presentation` / `overlay`，
+> 也没有 `closeEditor` / `setCloseGuard`；旧版本只能走本节末尾的原语。
+
+工作台里的「浮层」有两种做法，先选对再动手：
+
+| 场景 | 做法 |
+| --- | --- |
+| 资源详情、对象配置（从列表/卡片/消息打开，要能继续看列表） | **视图 + `presentation: 'overlay'`**（抽屉） |
+| 复杂表单 / 向导（一次做完，不能中途被打断） | **视图 + `presentation: 'modal'`**（居中弹层） |
+| 确认框、行内选择器、轻量编辑（没有独立视图） | `@appthen/vibe-workspace/overlay` 的 `WorkbenchDialog` / `WorkbenchDrawer` |
+
+判据只有一条：**这份内容是否值得变成一个可寻址、可被指令/其他扩展打开的视图**。是，就走视图；否，才用原语。
+不要用 Dialog 内嵌整页详情或长表单——那样内容既不能深链、也不能被 agent 打开。
+
+视图化的打开方式（宿主决定位置、宽度、动画、Esc / 返回、焦点，扩展只表达意图）：
+
+```ts
+const viewFileId = ctx.views.openEditor({
+  viewId: VIEW_MEMBER_DETAIL,
+  title: '成员详情',                  // 可省略：按 props.title → viewId 末段回落
+  key: `member:${memberId}`,          // 同一 viewId + key 复用同一个浮层
+  props: { memberId },                // 只用原始值，见下文「刷新恢复」
+  presentation: 'overlay',            // 'tab' | 'overlay' | 'modal'
+  overlay: { size: 'lg' },            // sm / md / lg / xl / full；抽屉与弹窗都生效，默认 md
+});
+```
+
+- 同一视图既能在列表里原位打开，也能被指令 / 其他扩展全局打开，不需要写两份组件。
+- 关闭入口统一归宿主：Esc、遮罩/X（有遮罩时）、浏览器后退、安卓返回键；关掉后会清理视图 props 并广播 `mainArea.close`。
+- 视图自己要关：用宿主注入的 `onClose()`，或 `ctx.views.closeEditor({ viewFileId })`（异步保存完自关）。
+- 有未保存内容：`ctx.views.setCloseGuard({ viewFileId, guard })`，`guard` 返回 `false` 就把宿主的关闭入口拦下，由页内确认；用户确认后调 `closeEditor` / `onClose` 强制关闭（视图自己发起的关闭不再问守卫）。返回的 dispose 或视图销毁都会自动注销。
+- 标题要等数据：`ctx.views.setTitle({ viewFileId, title })` 同时作用于页签和浮层标题。
+- 刷新恢复：**只恢复抽屉**，且只恢复 props 全是原始值（字符串/数字/布尔）的抽屉；含函数/对象的浮层刷新后不会恢复（居中弹窗一律不恢复，避免打断用户）。
+- 抽屉**默认阻塞**：桌面端也压遮罩，点空白处关闭，焦点锁在面板内。只有显式传 `overlay.blocking: false`（且详情不遮挡列表）才允许继续操作列表/切页签。
+- 移动端两种形态刻意不同：抽屉是底部 `90dvh` 面板（带遮罩），居中弹窗是整屏阻塞。复杂表单在手机上不要指望半屏。
+- 关闭带 200ms 退场动画；这期间同一 `viewId + key` 重新打开会取消退场，不要在这一帧里做二次打开。
+- 浮层里再用 `WorkbenchDialog` 做二次确认是支持的（它叠在浮层之上，内层遮罩会把浮层一起压暗）；但不要为同一份编辑内容再开第二个浮层视图。
+
+### Dialog / Drawer 原语
+
+- Dialog 用于确认、创建、编辑和权限变更等聚焦任务；Drawer 用于详情、筛选、分享和配置等上下文任务。
 - 优先从 `@appthen/vibe-workspace/overlay` 引入共享组件。
 - 基础 UI 从 `@appthen/vibe-workspace/ui` 引入 `Workbench` 前缀组件；不要从 `src/components/ui` 或其他宿主内部路径导入。
 - 面向 Coding 风格的企业协作扩展可从 `@appthen/vibe-workspace/coding-kit` 引入 `Coding*` primitives/patterns，并同时引入 `@appthen/vibe-workspace/styles.css`，在业务根节点使用 `.coding-kit`。
@@ -409,6 +603,7 @@ const link = ctx.links.createAbsolute({
 - 抽屉内容区使用 `min-h-0 flex-1 overflow-y-auto`，标题和操作区保持 `shrink-0`，避免内容挤出边界。
 - 表单字段组和操作按钮组必须显式使用 `gap-2` / `gap-3` / `gap-4`；不要依赖相邻元素默认产生间距。
 - 输入、选择器和按钮必须具备 `min-width: 0`、`max-width: 100%` 等收缩约束，不能溢出弹窗或抽屉。
+- 原语没有 URL 身份：不参与路由恢复、不能被深链或指令打开。需要这些能力时回到视图化浮层。
 - 复杂完整页面使用编辑器页签，不要塞进 Dialog 或侧边栏。
 - `remoteHtml` 和 iframe sandbox 仍是实验性能力，不属于稳定 v1 默认模式。
 
@@ -419,7 +614,7 @@ const link = ctx.links.createAbsolute({
 1. 桌面、窄平板和手机是否分别验证过，而不是只缩放桌面截图。
 2. 多栏页面是否遵循“导航抽屉 -> 列表 -> 全屏详情”，没有把详情追加到列表底部。
 3. 返回列表后筛选、搜索、选中项和滚动位置是否保持；禁止用高频 `scroll` 监听实现。
-4. Dialog/Drawer 是否使用共享 Overlay，标题、内容滚动区、Footer 是否有稳定布局。
+4. 浮层是否按“详情/配置用视图抽屉、复杂表单用视图弹窗、确认/选择器用 Dialog 原语”选型；关闭是否只走宿主出口（没有自绘右上角 X）、脏状态是否注册了 `setCloseGuard`、`props` 是否只含原始值；标题、内容滚动区、Footer 是否有稳定布局。
 5. 表单控件和按钮是否有明确间距，长文本和输入框是否不会溢出。
 6. 同一资源重复打开是否只产生一个稳定页签，路由能否恢复扩展和资源状态。
 7. 侧边栏图标、主题、空状态、加载状态和错误状态是否符合 Workbench token。
