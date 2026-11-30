@@ -16,7 +16,7 @@
 | **列表 / 表格要适配手机和分屏** | [UI-CONTRACT.md](UI-CONTRACT.md) §12 → 范式示例 [../examples/extension-workspace/extensions/reference-crud](../examples/extension-workspace/extensions/reference-crud) | 窄容器下表格退化成卡片列表（`<Table cardMode>` + `TableCell label/cardTitle/cardHidden`），不写 `nth-child` 重排，不靠横向滚动 |
 | **详情 / 表单要开抽屉或弹窗** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §9 → [UI-CONTRACT.md](UI-CONTRACT.md) §7.1 → 范式示例 [../examples/extension-workspace/extensions/reference-crud](../examples/extension-workspace/extensions/reference-crud) | 分清「视图抽屉/视图弹窗」与「Dialog/Drawer 原语」：资源详情与复杂表单做成独立视图，用 `presentation: 'overlay' \| 'modal'` 打开，关闭入口归宿主，脏状态用 `setCloseGuard` |
 | **写界面 / 排版 / 控件 / 主题** | [UI-CONTRACT.md](UI-CONTRACT.md) → [../references/b2b-ui-ux.md](../references/b2b-ui-ux.md) → [ui-design-quality.md](../references/ui-design-quality.md) → 范式示例 [../examples/extension-workspace/extensions/reference-crud](../examples/extension-workspace/extensions/reference-crud) | 控件尺寸、间距、主题 token、移动端折叠、首屏价值判定全过；字号 ≥12px（§9 硬约束）、CSS 体量是建议信号（§10 归因表）、列表用 Table 必须带 card list（§12） |
-| **要做选图 / 拍照 / 看大图 / 播放音频 / 录音** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §6.1 | 先分清「浏览器基线（永远可用）」与「宿主原生能力（按端不同）」两档；知道哪个方法在哪个端真的有、怎么探测（握手而非异常）、为什么音频字节不过桥；原生拿不到时静默回落，不留一个点了没反应的按钮 |
+| **要做选图 / 拍照 / 看大图 / 播放音频 / 录音** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §6.1 | **统一入口 `@appthen/vibe-workspace/host`**：有宿主走 native、没宿主 SDK 自动降级到浏览器实现，扩展只写一份代码；不要手拼 `window.appthenHost.request`（丢降级）、不要自装 `@appthen/host-sdk`（多一份实例）。另需知道哪个方法在哪个端真的有（「不可用」有四种成因）、怎么探测（握手而非异常）、为什么音频字节不过桥 |
 | **想知道自己写的 CSS 是不是太多、字号是不是太小** | 直接跑 `node scripts/audit-ui.mjs <扩展目录>`，再回 [UI-CONTRACT.md](UI-CONTRACT.md) §8/§10 看每行该归谁 | 门禁退出码为 0；CSS 超预算或出现 <12px 字号时，知道该换组件、换原子类还是上提 SDK |
 | **把业务接给数字成员（AI 能查/能操作）** | [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) | 五张声明面（连接器/资源/卡片/领域技能/权限）写对，知道平台会自动注入、不要手写提示词 |
 | **把一条作业流程固化成可执行步骤（顺序 / 状态 / 人工确认门）** | [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) §2.6 | 分清 MCP / skill / SOP 的分工；能发布 SOP（`POST /marketplace/sops/publish`）、用角色 `sopRefs` 交付，并按剧本验收 |
@@ -45,7 +45,7 @@
 
 **快照纪律**：与平台实现不一致时，**以平台代码为准**，然后回来同时更新「快照 + 本表」。不要在快照里追加本仓自己的结论——结论写进上面那些「用法类」文档。
 
-**字段级契约单一落点**：能力 / 视图 API（`registerEditorView`、`ctx.views.*`、badge、链接等）的字段说明与代码样例只写在 `PLUGIN_DEV.md`（视图相关见 §7、浮层见 §9）。**媒体能力（选图 / 拍照 / 看图 / 播放 / 录音）的按端矩阵、方法入参出参与坑清单也只写在 `PLUGIN_DEV.md` §6.1**，权威源是平台 SDK 的 `packages/appthen-host-sdk/src/media.ts` / `voice.ts` / `tts.ts`。`SKILL.md` 只保留路由与一句结论，其他文档复制字段视为文档缺陷——两份手抄必然漂移。
+**字段级契约单一落点**：能力 / 视图 API（`registerEditorView`、`ctx.views.*`、badge、链接等）的字段说明与代码样例只写在 `PLUGIN_DEV.md`（视图相关见 §7、浮层见 §9）。**媒体能力（选图 / 拍照 / 看图 / 播放 / 录音）的按端矩阵、统一入口（`@appthen/vibe-workspace/host`）、入参出参与坑清单也只写在 `PLUGIN_DEV.md` §6.1**，权威源是平台 SDK 的 `packages/appthen-host-sdk/src/media-params.ts`（默认值 / 校验 / 格式裁决）/ `media.ts` / `voice.ts` / `tts.ts` / `web-providers.ts`（浏览器降级实现）。`SKILL.md` 只保留路由与一句结论，其他文档复制字段视为文档缺陷——两份手抄必然漂移。
 
 ---
 
