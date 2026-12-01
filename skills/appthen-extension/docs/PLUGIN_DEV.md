@@ -377,8 +377,8 @@ import { mediaClient, appthenRequest, humanInteractionTimeoutMs } from '@appthen
 | `voice.tts.speak` / `voice.tts.stop` | 产品 TTS（后端合成，音色统一） | ✅ 仅 Android 且 `AppthenVoiceTts` 模块在 | ⛔ 未实现，且**刻意不做 web 降级** | ⛔ 刻意不做：让 `speechSynthesis` 兜底会骗用户以为在听产品音色；页面自走 `product-web`（直连 `/voice-runtime/tts` 取音频自己播） |
 | `voice.asr.*` | 产品级流式 ASR | ✅ 仅 Android 且 `AppthenVoiceAsr` 模块在 | ⛔ 未实现 | ⛔ 故意无降级 |
 | `voice.wakeup` | 常驻唤醒 | 🚧 声明了未实现 | ⛔ | ⛔ |
-| **播放已有音频文件** | 播 mp3/m4a/wav | 无宿主方法 → 页面 `<audio>` / `new Audio()` | 同左 | 同左 |
-| **录一段音频拿到字节** | 当附件发出去 | 页面 `MediaRecorder` | 同左 | 同左 |
+| **播放已有音频文件** | 播 mp3/m4a/wav | 无宿主方法 → 页面能力，`./voice` 的 `useAttachmentAudio` 已封装（含租约） | 同左 | 同左 |
+| **录一段音频拿到字节** | 当附件发出去 | 无宿主方法 → 页面能力，`./voice` 的 `useVoiceMessage` 已封装（内部 `MediaRecorder`） | 同左 | 同左 |
 
 两端前提：移动端的媒体与语音能力**只在原生模块真挂上时才进握手**（`appthenHostCapabilitiesForRuntime()`）—— 声明与实装必须配对，否则就是「页面显示入口、点下去必失败」的假能力。**目前没有 iOS 壳**（全仓零 `.swift`），所以按端只有 Android / 桌面 / 浏览器。
 
@@ -401,15 +401,15 @@ import { mediaClient, appthenRequest } from '@appthen/vibe-workspace/host';
 | `media.captureImage`（桌面 / 浏览器） | 桌面壳未注册；浏览器刻意不做（`getUserMedia` 是视频流，不是「拍一张给我文件」） | 桌面/网页里退化成「选图」；确实要拍照就自己用 `getUserMedia` + canvas（**这段 SDK 故意不封装**：取景 UI 是产品界面，不是桥能力） |
 | `media.previewImage`（桌面 / 浏览器） | 桌面看图归编辑器/浏览器；浏览器没有「宿主界面」可借 | 自己渲染全屏浮层，**用成熟库**（宿主的看图用的是 `yet-another-react-lightbox`），别手写捏合/双击 |
 | `voice.tts.*`（桌面 / 浏览器） | 未实现，且刻意不做 web 降级（`speechSynthesis` 会让人以为在听产品音色） | 用 `@appthen/vibe-workspace/voice` 的 **`voicePlayback.speak()`** —— 里面就是 `product-web` 通道（直连 `POST /voice-runtime/tts` 取音频自己播），有宿主的端自动换原生播放器 |
-| `voice.asr.*`（桌面 / 浏览器） | 未实现，无降级 | 用 **`transcribeVoiceAttachment()`**（内部 `MediaRecorder` + `/voice-runtime` 回合链），或听写用 `useDictation()`（四通道自动选） |
-| 播放已有音频 / 录一段音频 | 本来就没有宿主方法（音频字节刻意不过桥） | `<audio>` / `new Audio()`；`MediaRecorder` |
+| `voice.asr.*`（桌面 / 浏览器） | 未实现，无降级 | 用 **`transcribeAndSaveVoice()`**（一步转写并写回消息；只转不存用 `transcribeVoiceBlob()`）—— 内部走 `/voice-runtime` 回合链，不是简单 POST。或听写用 `useDictation()`（四通道自动选） |
+| 播放已有音频 / 录一段音频 | **不缺**：本来就没有宿主方法（音频字节刻意不过桥），但 `./voice` 已经用页面能力实现好了 | 播放用 **`useAttachmentAudio()`**（租约、进度、seek、被抢自动停）、播报用 `voicePlayback.speak()`；录音用 **`useVoiceMessage()`**（含时长与电平）。**不要**自己 `new Audio()` 或裸用 `MediaRecorder` —— 不走 `audioSession` 租约就会两条音频同时响、或切走后旧的还在播 |
 
-一句话：**能用统一入口的一律用统一入口；实在没有的（拍照取景、看图浮层、录音取字节）才写浏览器代码 —— 那几项属于产品界面，不是"各自实现多余"。**
+一句话：**能用统一入口的一律用统一入口；实在没有的（拍照取景、看图浮层）才写浏览器代码 —— 那两项属于产品界面，不是"各自实现多余"。**
 
 两条最容易误解的事实：
 
-1. **没有任何宿主方法「把音频文件播出来」。** `voice.speak` / `voice.tts.*` 的入参是**文字**（命令，不是数据），语义是「你念给我听」。要播用户上传的 mp3，页面自己用 `<audio>`。原因是音频字节**刻意不进桥**（见平台 SDK `tts.ts` 开头「音频为什么不进桥」：体积膨胀 33%、跨 WebView 生命周期、自动播放策略三件事全在页面侧更好解）。
-2. **`voice.asr.*` 不产出音频文件。** 它产出**文本**；音频在 native 内部直达后端，页面从不接触字节。要「录一段发给别人」，用 `MediaRecorder`。
+1. **没有任何宿主方法「把音频文件播出来」。** `voice.speak` / `voice.tts.*` 的入参是**文字**（命令，不是数据），语义是「你念给我听」。要播已有的 mp3 / 语音消息，用 `useAttachmentAudio()`（或页面 `<audio>`，但那就得自己拿租约）。原因是音频字节**刻意不进桥**（见平台 SDK `tts.ts` 开头「音频为什么不进桥」：体积膨胀 33%、跨 WebView 生命周期、自动播放策略三件事全在页面侧更好解）。
+2. **`voice.asr.*` 不产出音频文件。** 它产出**文本**；音频在 native 内部直达后端，页面从不接触字节。要「录一段发给别人」，用 `useVoiceMessage()` —— `MediaRecorder` 是它的内部实现，你不该直接碰。
 
 #### 6.1.2 能力探测：只看握手，不要用异常当探测
 
@@ -523,28 +523,29 @@ const audio = useAttachmentAudio({ src: attachmentUrl, name: '语音消息', req
 
 `timeoutMs` 不传会被 `JSON.stringify` 丢掉 → 用注入脚本的 **15 秒**默认值。这正是「人还在相册里翻找，请求已经以 `host_timeout` 判死」的根因，也是当初必须把封装收进 SDK 的原因。
 
-**只有这三件事要自己写浏览器代码**（它们没有、也不该有宿主方法）：
+**只有一件事要自己写浏览器代码**：浏览器里的「拍照取景」（`getUserMedia({ video: true })` → `<video>` 预览 → canvas 抓帧 → `toDataURL`）。取景 UI 是产品界面、不是桥能力，SDK 故意不封装。
 
-```ts
-// 1. 播放已有音频 —— 音频字节刻意不过桥，任何端都是页面自己播
-const audio = new Audio(url);
-audio.play().catch(() => { /* 自动播放被拒：必须由用户手势触发 play() */ });
+「播已有音频」和「录一段拿字节」这两件**曾经**得自己写，现在 `./voice` 里都有了，别再造一遍：
 
-// 2. 录一段音频拿到字节 —— 同样没有宿主方法（要附件就自己录）
-const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); // 需 https 或 localhost
-const rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
-const chunks: Blob[] = [];
-rec.ondataavailable = (e) => chunks.push(e.data);
-rec.onstop = () => {
-  const blob = new Blob(chunks, { type: rec.mimeType });
-  stream.getTracks().forEach((t) => t.stop()); // 不停 tracks，录音指示会一直亮
-  // blob → File → 上传
-};
-rec.start(); // 结束时 rec.stop()
+```tsx
+import { useAttachmentAudio, useVoiceMessage } from '@appthen/vibe-workspace/voice';
 
-// 3. 浏览器里真的「拍照」—— 取景 UI 属于产品界面，SDK 故意不封装
-//    getUserMedia({ video: true }) → <video> 预览 → canvas 抓帧 → toDataURL
+// 播放：租约（别的音频开始时自动停我）、进度、seek 全代管
+const audio = useAttachmentAudio({ src: url, name: '语音消息', requestId: messageId });
+
+// 录音：授权态、时长、电平、60 秒自动收尾、空音频校验、卸载自动关麦 全代管
+const voice = useVoiceMessage({
+  onRecorded: (file, { durationSeconds }) => uploadAsVoice(file, durationSeconds),
+});
 ```
+
+手撸这两个要额外处理下面这些，而它们每一条都在真机上咬过人 —— SDK 已经处理掉了，所以没什么理由自己写：
+
+- 麦克风轨道不停 → 地址栏录音指示常亮；
+- `duration` 在收尾时被归零 → 时长必须在 `onRecorded` 回调里取；
+- `getUserMedia` 等用户授权那段不能显示「录音中」（否则用户对着没开的麦说话，拿到空音频）；
+- 两条音频不共享租约 → 同时响，或者切走以后旧的还在后台播；
+- 浏览器自动播放策略 → 无用户手势的 `play()` 直接被拒。
 
 **看图**：移动端优先 `media.previewImage({ url, name, caption })`（Promise 在**用户关闭预览后**才 resolve；私有附件必须是宿主能独立取到的直链，只对页面会话有效的地址宿主取不到会白屏）。网页/桌面端自己渲染全屏浮层时**用成熟库**（宿主的看图用的是 `yet-another-react-lightbox`），不要手写捏合/双击/拖拽手势——那是一条独立的产品线。
 
