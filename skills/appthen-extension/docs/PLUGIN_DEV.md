@@ -400,8 +400,8 @@ import { mediaClient, appthenRequest } from '@appthen/vibe-workspace/host';
 |---|---|---|
 | `media.captureImage`（桌面 / 浏览器） | 桌面壳未注册；浏览器刻意不做（`getUserMedia` 是视频流，不是「拍一张给我文件」） | 桌面/网页里退化成「选图」；确实要拍照就自己用 `getUserMedia` + canvas（**这段 SDK 故意不封装**：取景 UI 是产品界面，不是桥能力） |
 | `media.previewImage`（桌面 / 浏览器） | 桌面看图归编辑器/浏览器；浏览器没有「宿主界面」可借 | 自己渲染全屏浮层，**用成熟库**（宿主的看图用的是 `yet-another-react-lightbox`），别手写捏合/双击 |
-| `voice.tts.*`（桌面 / 浏览器） | 未实现，且刻意不做 web 降级（`speechSynthesis` 会让人以为在听产品音色） | 走 `product-web`：直连 `POST /voice-runtime/tts` 取音频，自己 `<audio>` 播 |
-| `voice.asr.*`（桌面 / 浏览器） | 未实现，无降级 | 自己 `MediaRecorder` 录音 → 喂 `/voice-runtime` 的 openturn/feed/finish（就是宿主的那条 `product-web` 通道） |
+| `voice.tts.*`（桌面 / 浏览器） | 未实现，且刻意不做 web 降级（`speechSynthesis` 会让人以为在听产品音色） | 用 `@appthen/vibe-workspace/voice` 的 **`voicePlayback.speak()`** —— 里面就是 `product-web` 通道（直连 `POST /voice-runtime/tts` 取音频自己播），有宿主的端自动换原生播放器 |
+| `voice.asr.*`（桌面 / 浏览器） | 未实现，无降级 | 用 **`transcribeVoiceAttachment()`**（内部 `MediaRecorder` + `/voice-runtime` 回合链），或听写用 `useDictation()`（四通道自动选） |
 | 播放已有音频 / 录一段音频 | 本来就没有宿主方法（音频字节刻意不过桥） | `<audio>` / `new Audio()`；`MediaRecorder` |
 
 一句话：**能用统一入口的一律用统一入口；实在没有的（拍照取景、看图浮层、录音取字节）才写浏览器代码 —— 那几项属于产品界面，不是"各自实现多余"。**
@@ -474,6 +474,31 @@ await appthenRequest('media.previewImage', { url, name });
 await appthenRequest('dialog.chooseDirectory', {}, undefined, { timeoutMs: humanInteractionTimeoutMs });
 ```
 
+**语音** —— 录一段当消息、转成文字、把文字念出来，三件事都有现成的，**后端地址与登录凭据已内置**（不要自己拼 URL、不要自己带 token，否则会出现「扩展能连、宿主连不上」的错位）：
+
+```tsx
+import { useVoiceMessage, transcribeVoiceAttachment, saveVoiceTranscript, voicePlayback } from '@appthen/vibe-workspace/voice';
+
+// 1) 录：拿到 File + 时长。时长必须从这个回调取 —— state 里的 duration 在收尾时会被归零
+const voice = useVoiceMessage({
+  onRecorded: (file, { durationSeconds }) => uploadAsVoice(file, durationSeconds),
+});
+// voice.startRecording() / voice.finishRecording() / voice.cancelRecording()
+
+// 2) 转文字：内部拉音频 → /voice-runtime 回合链（openturn → feed → finish），不是简单 POST 一次
+const text = await transcribeVoiceAttachment({ url: attachmentUrl, mimeType: 'audio/webm' });
+// 要落库再调（平台会校验调用者是不是该会话的参与者，不是发送者也能写）
+await saveVoiceTranscript({ tenantId, messageId, text });
+
+// 3) 念出来：有宿主用原生播放器（页面切走/锁屏也照播），没有宿主自己取音频播
+await voicePlayback.speak('检测完成，报告已生成');
+```
+
+两个容易踩的点：
+
+- **录与播是互斥的**（同一时刻只允许一路出声、一路采集）。自己开 `<audio>` 播附件时，先 `audioSession.activatePlayback('attachment')` 拿租约再播、播完释放，否则会和宿主的语音播报抢音频焦点。用 `voicePlayback` 则已经代管。
+- **长文本不要整段丢给 TTS**：后端单次上限 2000 字，`voicePlayback.speak()` 内部已按 ≤900 字分段（首字延迟只等于第一段、可中途停）。自己调 `synthesizeSpeech()` 才需要先 `segmentSpeechText()`。
+
 **（排障用）信封里到底是什么** —— 不需要自己封装，但排查「点了没反应」时要认得出：
 
 ```ts
@@ -518,12 +543,15 @@ rec.start(); // 结束时 rec.stop()
 7. **浏览器自动播放策略**：无用户手势的 `play()` 会被拒。播报/播放必须由点击触发，或在已被手势解锁的音频上下文里进行。
 8. **`permission_denied` / `file_too_large` 不可降级**：换一条实现路径（native → web）不会让权限变通、字节变小。它们不在 SDK 的可降级错误码白名单里，别指望自动回落。
 
-#### 6.1.5 平台状态（2026-11-30 补齐，这里只记剩余边界）
+#### 6.1.5 平台状态（2026-12-01 补齐，这里只记剩余边界）
 
 **已解决，不要再自己造**：
 
 - **`@appthen/vibe-workspace/host` 已上线**：暴露 `appthenRequest` / `appthenSubscribe` / `mediaClient` / `voiceAsrClient` / `voiceTtsClient` / `desktopClient`，以及错误码、默认值、入参校验函数。扩展不需要手拼信封，也不需要自己装 `@appthen/host-sdk`（装了会多一份实例、且版本与宿主契约容易漂移）。
+- **`@appthen/vibe-workspace/voice` 已上线**：录音（`useVoiceMessage` / `web-recorder`）、播放与音频租约（`voicePlayback` / `audioSession`）、转写（`transcribeVoiceAttachment` / `saveVoiceTranscript`）、听写（`useDictation`，四通道自动选）、运行时客户端（`getVoiceRuntimeCapabilities` / `openVoiceTurn` / `feedVoiceTurnAudio` / `finishVoiceTurn` / `synthesizeSpeech`）。**后端地址与登录凭据已内置**：地址走 `resolveApiBaseUrl()`（宿主启动时把解析结果写进 `window.__APPTHEN_API_BASE_URL__`，所以扩展与宿主同一个后端，包括移动端真机），凭据走 `getAuthHeaders()`（当前登录态）。扩展**不要**自己拼 URL、不要自己带 token。
 - **`media.pickImage` 有浏览器降级了**：`<input type=file>` + canvas 重编码，默认值、入参校验、PNG/JPEG 裁决、`file_too_large` 文案与两端**同一套**（`media-params.ts`）。纯浏览器调 `mediaClient.pickImage()` 的产物与移动端同形状 —— 未缩放且格式一致时透传原字节，需要时按 `maxDimension` 缩放、JPEG 分支先铺白底（否则透明区变纯黑，桌面端踩过）。
+
+体积参考：只 import `./host` + `./voice` 的扩展，打包后约 **70KB**（未压缩，含两者的实际代码）—— 因为它们与宿主共用同一份实现（rollup 抽公共 chunk），不是各自复制一份。
 
 **仍是缺口（如实登记，别假装有）**：
 
@@ -532,11 +560,10 @@ rec.start(); // 结束时 rec.stop()
 | `media.captureImage` 桌面端 | Electron 有 `getUserMedia`，做得到，只是没做 | 平台（提需求） |
 | `media.captureImage` 浏览器端 | **刻意不做**（视频流语义 ≠「拍一张给我文件」） | 不补，页面自己拍 |
 | `media.previewImage` 桌面端 | 桌面看图归编辑器/浏览器 | 平台（可做可不做） |
-| `voice.tts.*` / `voice.asr.*` 桌面端 | 未实现 | 平台 |
+| `voice.tts.*` / `voice.asr.*` 桌面端 | 未实现（`./voice` 里的 `voicePlayback` 会自动走 `product-web`，不影响扩展） | 平台 |
 | iOS 壳 | 全仓零 `.swift`，尚不存在 | 平台 |
-| `@appthen/vibe-workspace/voice` | 没有这个出口；`audioSession` / `voicePlayback` 只有宿主内部插件能用 | 平台（价值高：扩展要做语音消息就得自己接 `/voice-runtime`） |
 
-权威源是 SDK 源码：`packages/appthen-host-sdk/src/media-params.ts`（参数与格式裁决）/ `media.ts`（DTO 与 client）/ `voice.ts` / `tts.ts` / `web-providers.ts`（降级实现）。本节与代码不一致时**以代码为准**，并回来更新本节。
+权威源是 SDK 源码：`packages/appthen-host-sdk/src/media-params.ts`（参数与格式裁决）/ `media.ts`（DTO 与 client）/ `voice.ts` / `tts.ts` / `web-providers.ts`（降级实现）；语音对外面是 `vibe-workspace/src/voice/sdk.ts`。本节与代码不一致时**以代码为准**，并回来更新本节。
 
 ## 7. 路由和页签
 
