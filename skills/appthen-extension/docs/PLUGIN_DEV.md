@@ -477,7 +477,7 @@ await appthenRequest('dialog.chooseDirectory', {}, undefined, { timeoutMs: human
 **语音** —— 录一段当消息、转成文字、把文字念出来，三件事都有现成的，**后端地址与登录凭据已内置**（不要自己拼 URL、不要自己带 token，否则会出现「扩展能连、宿主连不上」的错位）：
 
 ```tsx
-import { useVoiceMessage, transcribeVoiceAttachment, saveVoiceTranscript, voicePlayback } from '@appthen/vibe-workspace/voice';
+import { useVoiceMessage, transcribeVoiceAttachment, saveVoiceTranscript, voicePlayback, useAttachmentAudio } from '@appthen/vibe-workspace/voice';
 
 // 1) 录：拿到 File + 时长。时长必须从这个回调取 —— state 里的 duration 在收尾时会被归零
 const voice = useVoiceMessage({
@@ -492,11 +492,17 @@ await saveVoiceTranscript({ tenantId, messageId, text });
 
 // 3) 念出来：有宿主用原生播放器（页面切走/锁屏也照播），没有宿主自己取音频播
 await voicePlayback.speak('检测完成，报告已生成');
+
+// 4) 播一条**已有音频**（语音消息 / 录音附件）：进度、seek、被抢自动停，租约都代管
+const audio = useAttachmentAudio({ src: attachmentUrl, name: '语音消息', requestId: messageId });
+// audio.toggle() / audio.seek(sec) / audio.isPlaying / audio.currentTime / audio.duration
+// ⚠️ requestId 必须是会话内的稳定值（例如 messageId）：它就是「当前在响的是不是我」的判据，
+//    重渲染时变了会导致状态错乱。
 ```
 
 两个容易踩的点：
 
-- **录与播是互斥的**（同一时刻只允许一路出声、一路采集）。自己开 `<audio>` 播附件时，先 `audioSession.activatePlayback('attachment')` 拿租约再播、播完释放，否则会和宿主的语音播报抢音频焦点。用 `voicePlayback` 则已经代管。
+- **录与播是互斥的**（同一时刻只允许一路出声、一路采集）。`useAttachmentAudio` 和 `voicePlayback` 都已经走 `audioSession` 租约、互相会停；**只有你自己开 `<audio>` / `new Audio()` 播**时才需要手动 `audioSession.activatePlayback('attachment')` 拿租约、播完释放 —— 不走租约的后果是两条音频同时响，或者切走以后旧的还在后台播。
 - **长文本不要整段丢给 TTS**：后端单次上限 2000 字，`voicePlayback.speak()` 内部已按 ≤900 字分段（首字延迟只等于第一段、可中途停）。自己调 `synthesizeSpeech()` 才需要先 `segmentSpeechText()`。
 
 **（排障用）信封里到底是什么** —— 不需要自己封装，但排查「点了没反应」时要认得出：
@@ -548,7 +554,7 @@ rec.start(); // 结束时 rec.stop()
 **已解决，不要再自己造**：
 
 - **`@appthen/vibe-workspace/host` 已上线**：暴露 `appthenRequest` / `appthenSubscribe` / `mediaClient` / `voiceAsrClient` / `voiceTtsClient` / `desktopClient`，以及错误码、默认值、入参校验函数。扩展不需要手拼信封，也不需要自己装 `@appthen/host-sdk`（装了会多一份实例、且版本与宿主契约容易漂移）。
-- **`@appthen/vibe-workspace/voice` 已上线**：录音（`useVoiceMessage` / `web-recorder`）、播放与音频租约（`voicePlayback` / `audioSession`）、转写（`transcribeVoiceAttachment` / `saveVoiceTranscript`）、听写（`useDictation`，四通道自动选）、运行时客户端（`getVoiceRuntimeCapabilities` / `openVoiceTurn` / `feedVoiceTurnAudio` / `finishVoiceTurn` / `synthesizeSpeech`）。**后端地址与登录凭据已内置**：地址走 `resolveApiBaseUrl()`（宿主启动时把解析结果写进 `window.__APPTHEN_API_BASE_URL__`，所以扩展与宿主同一个后端，包括移动端真机），凭据走 `getAuthHeaders()`（当前登录态）。扩展**不要**自己拼 URL、不要自己带 token。
+- **`@appthen/vibe-workspace/voice` 已上线**：录音（`useVoiceMessage` / `web-recorder`）、播放与音频租约（`voicePlayback` / `useAttachmentAudio` / `audioSession`）、转写（`transcribeVoiceAttachment` / `saveVoiceTranscript`）、听写（`useDictation`，四通道自动选）、运行时客户端（`getVoiceRuntimeCapabilities` / `openVoiceTurn` / `feedVoiceTurnAudio` / `finishVoiceTurn` / `synthesizeSpeech`）。**后端地址与登录凭据已内置**：地址走 `resolveApiBaseUrl()`（宿主启动时把解析结果写进 `window.__APPTHEN_API_BASE_URL__`，所以扩展与宿主同一个后端，包括移动端真机），凭据走 `getAuthHeaders()`（当前登录态）。扩展**不要**自己拼 URL、不要自己带 token，也不要自己 `new Audio()` 播附件（不走租约就会和别的音频抢）。
 - **`media.pickImage` 有浏览器降级了**：`<input type=file>` + canvas 重编码，默认值、入参校验、PNG/JPEG 裁决、`file_too_large` 文案与两端**同一套**（`media-params.ts`）。纯浏览器调 `mediaClient.pickImage()` 的产物与移动端同形状 —— 未缩放且格式一致时透传原字节，需要时按 `maxDimension` 缩放、JPEG 分支先铺白底（否则透明区变纯黑，桌面端踩过）。
 
 体积参考：只 import `./host` + `./voice` 的扩展，打包后约 **70KB**（未压缩，含两者的实际代码）—— 因为它们与宿主共用同一份实现（rollup 抽公共 chunk），不是各自复制一份。
