@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
+import type { PluginContext } from '@appthen/vibe-workspace/plugins/base';
 import {
   Button,
   EmptyState,
@@ -14,18 +15,16 @@ import {
   TableHeader,
   TableRow,
 } from '@appthen/vibe-workspace/components';
-import { STATUS_TONE } from './constants';
+import { DETAIL_VIEW_ID, STATUS_TONE } from './constants';
 import { STATUSES, type ServiceRequest } from './data';
-import { RequestDrawer } from './request-drawer';
 import { useRequests } from './store';
 
 const ALL = '全部状态';
 
-export function RequestsView({ initialStatus }: { initialStatus?: string }) {
+export function RequestsView({ ctx, initialStatus }: { ctx: PluginContext; initialStatus?: string }) {
   const requests = useRequests();
   const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState(initialStatus ?? ALL);
-  const [activeId, setActiveId] = useState<string | null>(null);
   const [loading] = useState(false); // 接后端时换成真实 loading 状态
 
   const rows = useMemo(
@@ -38,7 +37,18 @@ export function RequestsView({ initialStatus }: { initialStatus?: string }) {
     [requests, status, keyword],
   );
 
-  const active = requests.find((item) => item.id === activeId) ?? null;
+  // 单条工单是「一个对象」→ 独立视图 + 抽屉形态（PLUGIN_DEV §9）。
+  // 列表只表达"打开哪个对象"：位置、宽度、动画、Esc、浏览器后退都归宿主。
+  // key 里带 id，才能同时开两条不同的工单；props 只用原始值，刷新后可恢复。
+  const openDetail = (item: ServiceRequest) =>
+    ctx.views.openEditor({
+      viewId: DETAIL_VIEW_ID,
+      title: item.title,
+      key: `request:${item.id}`,
+      props: { requestId: item.id },
+      presentation: 'overlay',
+      overlay: { size: 'md' },
+    });
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4 [&>*]:shrink-0">
@@ -96,7 +106,7 @@ export function RequestsView({ initialStatus }: { initialStatus?: string }) {
               {rows.map((item: ServiceRequest) => (
                 <TableRow
                   key={item.id}
-                  onClick={() => setActiveId(item.id)}
+                  onClick={() => openDetail(item)}
                   className="cursor-pointer"
                 >
                   <TableCell label="工单号" className="text-xs tabular-nums text-muted-foreground">{item.id}</TableCell>
@@ -131,16 +141,6 @@ export function RequestsView({ initialStatus }: { initialStatus?: string }) {
           }
         />
       )}
-
-      {active ? (
-        <RequestDrawer
-          request={active}
-          open={Boolean(active)}
-          onOpenChange={(open) => {
-            if (!open) setActiveId(null);
-          }}
-        />
-      ) : null}
     </div>
   );
 }

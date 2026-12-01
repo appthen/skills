@@ -175,8 +175,8 @@ function Sidebar() {
         <button type="button" style={buttonStyle} onClick={() => openEditorViewById(VIEW_CASES, '扩展案例')}>
           打开扩展案例页签
         </button>
-        <button type="button" style={buttonStyle} onClick={() => openEditorViewById(VIEW_OVERLAY_GUIDE, '弹窗与侧边抽屉规范')}>
-          打开弹窗与抽屉规范页签
+        <button type="button" style={buttonStyle} onClick={() => openEditorViewById(VIEW_OVERLAY_GUIDE, '浮层规范（抽屉与弹窗）')}>
+          打开浮层规范页签
         </button>
         <button type="button" style={buttonStyle} onClick={() => openEditorViewById(VIEW_RESPONSIVE_WORKSPACE, '多栏工作区与移动端折叠规范')}>
           打开多栏工作区规范页签
@@ -209,28 +209,36 @@ function OverlayGuideView({ onClose }: { onClose?: () => void }) {
   return (
     <div style={mainStyle}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <h1 style={{ margin: 0, fontSize: 22 }}>弹窗与侧边抽屉规范</h1>
+        <h1 style={{ margin: 0, fontSize: 22 }}>浮层：视图抽屉 / 弹窗与 Overlay 原语</h1>
         <button type="button" style={{ ...buttonStyle, padding: '0 12px' }} onClick={onClose}>关闭</button>
       </div>
-      <p style={{ marginTop: 8, maxWidth: 760, ...mutedStyle }}>主项目和扩展都应遵循同一套 Overlay 交互契约。下面两个实例可直接操作验证。</p>
+      <p style={{ marginTop: 8, maxWidth: 760, ...mutedStyle }}>优先把「一个对象」做成独立视图，用 ctx.views.openEditor（presentation 为 overlay 或 modal）打开：位置、宽度、动画、Esc、浏览器后退和焦点都归宿主。只有确认框、行内选择器才用下面的 Overlay 原语。</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, marginTop: 20 }}>
         <section style={cardStyle}>
-          <h2 style={{ margin: 0, fontSize: 15 }}>弹窗 Dialog</h2>
-          <p style={{ margin: '8px 0 0', fontSize: 12, ...mutedStyle }}>适用于确认、创建、编辑和权限变更等聚焦任务。</p>
-          <button type="button" style={{ ...buttonStyle, marginTop: 14 }} onClick={() => setDialogOpen(true)}>打开弹窗</button>
+          <h2 style={{ margin: 0, fontSize: 15 }}>资源抽屉 overlay</h2>
+          <p style={{ margin: '8px 0 0', fontSize: 12, ...mutedStyle }}>从列表、卡片或消息打开对象详情与配置。桌面端右侧滑入，默认压遮罩、点空白处关闭（需要边看列表边看详情时才传 blocking:false，前提是详情不遮挡列表）；移动端是底部面板。</p>
         </section>
         <section style={cardStyle}>
-          <h2 style={{ margin: 0, fontSize: 15 }}>侧边抽屉 Drawer</h2>
-          <p style={{ margin: '8px 0 0', fontSize: 12, ...mutedStyle }}>适用于详情、筛选、分享和配置等上下文任务。</p>
-          <button type="button" style={{ ...buttonStyle, marginTop: 14 }} onClick={() => setDrawerOpen(true)}>打开抽屉</button>
+          <h2 style={{ margin: 0, fontSize: 15 }}>居中弹窗 modal</h2>
+          <p style={{ margin: '8px 0 0', fontSize: 12, ...mutedStyle }}>复杂表单与向导，一次做完。阻塞背景、焦点锁定；刷新后不重弹。</p>
         </section>
       </div>
       <section style={{ ...cardStyle, marginTop: 12 }}>
+        <h2 style={{ margin: 0, fontSize: 15 }}>确认与轻量编辑：Overlay 原语</h2>
+        <p style={{ margin: '8px 0 0', fontSize: 12, ...mutedStyle }}>确认框、筛选、分享和行内选择器用 WorkbenchDialog / WorkbenchDrawer，不要为它们单独开视图。</p>
+        <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+          <button type="button" style={buttonStyle} onClick={() => setDialogOpen(true)}>打开 Dialog 示例</button>
+          <button type="button" style={buttonStyle} onClick={() => setDrawerOpen(true)}>打开 Drawer 示例</button>
+        </div>
+      </section>
+      <section style={{ ...cardStyle, marginTop: 12 }}>
         <h2 style={{ margin: 0, fontSize: 15 }}>共同规则</h2>
         <ul style={{ margin: '10px 0 0', paddingLeft: 20, fontSize: 12, lineHeight: 1.8 }}>
-          <li>必须有标题；有解释内容时同时提供描述。</li>
-          <li>支持 Esc、遮罩点击、焦点恢复和内容区滚动。</li>
-          <li>需要分享或恢复的内容统一使用编辑器页签。</li>
+          <li>只表达意图：openEditor 传 viewId、title、key、props、presentation 和 overlay.size；同一 viewId + key 复用同一个浮层，key 里带资源 id 才能同时开两个。</li>
+          <li>关闭入口归宿主：Esc、遮罩、顶部 X、浏览器后退；视图自己关用注入的 onClose，或 ctx.views.closeEditor。</li>
+          <li>有未保存内容时用 ctx.views.setCloseGuard 注册守卫，返回 false 拦住宿主的关闭，由页内确认后再关。</li>
+          <li>props 只用字符串、数字、布尔：抽屉刷新后会按 props 恢复，函数或对象 props 的浮层不会恢复；居中弹窗一律不恢复。</li>
+          <li>标题依赖异步数据时用 ctx.views.setTitle 覆盖，页签和浮层标题共用一份。</li>
         </ul>
       </section>
       <WorkbenchDialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -738,7 +746,7 @@ export function activate(ctx: PluginContext) {
     ctx.capabilities.registerEditorView({
       id: VIEW_OVERLAY_GUIDE,
       routeKey: 'overlay-guide',
-      title: '弹窗与侧边抽屉规范',
+      title: '浮层规范（抽屉与弹窗）',
       component: OverlayGuideView,
     }),
     ctx.capabilities.registerEditorView({

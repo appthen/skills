@@ -21,6 +21,9 @@ pnpm pack
 - 入口导出 `activate(ctx)`，并为所有注册和订阅返回清理函数。
 - 使用 `ctx.capabilities.registerSidebarView` 注册侧边栏。
 - 使用 `ctx.capabilities.registerEditorView` 和 `ctx.views.openEditor` 打开主区域页面。
+- 浮层选型：资源详情/配置用 `openEditor({ presentation: 'overlay' })`（桌面右侧抽屉，默认压遮罩、点空白处关闭；确实要边看列表边看详情且详情不遮挡列表时才传 `overlay.blocking: false`；移动端底部面板）；复杂表单/向导用 `presentation: 'modal'`（居中、阻塞）；确认框和行内选择器才用 `WorkbenchDialog` / `WorkbenchDrawer`。
+- 浮层关闭归宿主（Esc / 遮罩 / X / 浏览器后退）；视图自关用注入的 `onClose` 或 `ctx.views.closeEditor({ viewFileId })`；有未保存内容用 `ctx.views.setCloseGuard` 返回 `false` 拦下。
+- 浮层 props 只用字符串/数字/布尔：抽屉刷新后按 props 恢复，居中弹窗不恢复；标题后到用 `ctx.views.setTitle`。
 - 编辑器视图必须提供稳定 `routeKey`，参数必须可序列化。
 - 使用 `ctx.links` 生成分享链接，不要手工拼接 URL。
 - 使用 `ctx.runtime` 和 `ctx.auth` 获取租户、工作台和当前操作者。
