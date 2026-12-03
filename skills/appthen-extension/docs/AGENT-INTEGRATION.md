@@ -102,10 +102,58 @@
 
 要点：
 
-- **三个消费面**：①@ 提及菜单（用 `name`）；②agent 回复里内联实例 URI → 会话渲染为可点资源 chip → 点击按 `openView` 跳扩展视图；③conversation-hub MCP 的 `resources/read` 读取——**当前返回声明里的 `sample`**；真实数据请走你自己的 MCP 工具（就地读真实数据属后续能力）。
+- **三个消费面**：①@ 提及菜单（用 `name`）；②agent 回复里内联实例 URI → 会话渲染为可点资源 chip → 点击按 `openView` 跳扩展视图；③资源读取。注意区分两条读链路：conversation-hub MCP 的 `resources/read` **当前返回声明里的 `sample`**；**你自己的 MCP server**（`mcpServers[]`）的 `resources/read` 才能读到真实业务数据。真实数据请走后者。
 - `openView.viewId` 必须是本扩展 `registerEditorView` 注册过的 id；`params` 列出"从 uriTemplate 取哪些参数传给页面"（参数以视图 props 传入，视图按需消费）。
 - `cardTemplateId` 把资源绑定到一张卡（必须指向同 manifest 已声明的 `cardTemplates[].templateId`）——"资源出现即出绑定卡"的复用基础。
 - `sample` 要有代表性（面板预览与兜底都会用它），**不要放敏感数据**。
+
+#### 2.2.1 资源接入「六件套」（缺一不可）
+
+目标：同一个业务对象，在**消息 chip、人类点击、agent `resources/read`、
+聊天输入框「＋」选择**四处，都是**同一个 URI、同一条数据权限**。
+少做任何一件，就会出现"人能看到、agent 读不到"或"选出来点不开"。
+
+| # | 落点 | 必须做到 |
+|---|---|---|
+| 1 | 服务端资源定义 | 业务模块注册数据源，声明 `resourceCode`、**对外规范 `publicUriTemplate`**、`uriIdField`、`openIdField` |
+| 2 | manifest `capabilities.resources` | `uriTemplate` 与服务端**逐字一致**；`openView.viewId` 是本扩展已注册的视图；`params` 列全 |
+| 3 | 数据面 | 列表/回显只走服务端统一接口（如 SCI `/admin/resource-provider/list|resolve`），扩展不直连业务表、不拼 URI |
+| 4 | 聊天选择器 | `activate` 时 `ctx.resources.registerProvider(resourceCode, provider)`，提供 `recent` / `list` / `resolve` |
+| 5 | 点开 | provider 返回的 `item.uri` 原样透传；点击后视图能按 `params` 定位到这一条 |
+| 6 | agent 写能力 | 需要 agent 改数据时，`mcpServers[]` 声明工具 + `requiresConfirmationTools` 列写工具 |
+
+**URI 口径（强制）**：
+
+- scheme 由你按领域定义（`crm://`、`lims://`），**不要用 `appthen://` 作为对外 URI**；
+  `appthen://` 只是平台目录注册器的内部投影。
+- 业务资源 URI 一律带 `{org}`：`lims://{org}/samples/{sampleNo}`、
+  `crm://{org}/customers/{customerId}`、`lims://{org}/research_order/{id}`。
+  `{org}` 是**租户路由段**，只用于把引用送到正确租户上下文，**不授予权限**；
+  读取仍按当前登录用户 + 当前租户校验。跨租户复制时，收件人租户没有声明就退化为内联卡。
+- 落库只存 `resourceCode + resourceId + displaySnapshot`，**不存 uri**（含租户，复制会串）。
+- 资源 id 用**业务单号**（如样品 `sampleNo`）时，服务端要同时接受历史数字 id。
+
+**聊天选择器 provider 契约**：
+
+```ts
+// activate(ctx) 内注册；返回 disposer
+ctx.resources.registerProvider('lims.sample', {
+  appId: 'acme.lims',
+  label: '样品管理',        // 「＋」一级菜单
+  resourceLabel: '样品',    // 二级选择器标题
+  filters: [{ key: 'status', label: '样品状态', values: [...] }],
+  // 「最近」= 当前用户可见范围内最新更新/创建，不能省
+  recent: (limit, signal) => fetchList({ pageSize: limit }, signal),
+  // 搜索 + 「全部」：宿主抽屉负责分页 UI
+  list: (query, signal) => fetchList(query, signal),
+  // 消息里已有引用回显
+  resolve: (ids, signal) => fetchResolve(ids, signal),
+});
+```
+
+- provider 返回的 `items[].uri` 必须是服务端给的值；扩展**禁止**自行拼接。
+- 缺 `recent` → 宿主不显示「最近」；缺 `filters` → 没有筛选条。
+- `list` 的 `query.filter` 是简单键值；服务端数据源要兼容它与管理端高级筛选数组。
 
 ### 2.3 cardTemplates —— 消息卡片
 
@@ -341,6 +389,7 @@ POST /marketplace/sops/publish        # 用户 JWT；发布方租户取自 token
 2. **MCP 取数**：@ 它"查一下 <某真实业务对象>"，确认 agent 调用你的工具拿到真实数据（首次可能要求你点「允许」审批）。
 3. **回卡**：@ 它"用一张 <卡名> 把它的状态展示到会话里"——核对：模板/形态正确、字段来自真实数据、空字段如实降级、**未编造**。
 4. **回资源 + 点开**：资源链接渲染为 chip；点击按 `openView` 打开扩展视图（视图能否取到数据取决于视图自身的取数链路）。
+5. **加号选择器**：聊天输入框「＋」→ 你的扩展 → 能看到「最近」/搜索/「全部」→ 选中后回到输入框成为 chip；发送后人类点开与 agent `resources/read` 指向同一条记录（§2.2.1）。
 5. **失败即停**：任一步失败先按 §7 排查；**不要用注入假消息等方式伪装通过**——agent 拒绝编造数据是正确行为，不要教它绕过。
 
 ⚠️ 操作坑：会话里 **@ 必须用提及组件插入 chip**（手打文本 @ 不形成真实提及、不会触发调度）。
@@ -357,7 +406,31 @@ POST /marketplace/sops/publish        # 用户 JWT；发布方租户取自 token
 
 - `mcp.frontendTools[]` + `ctx.capabilities.registerFrontendToolHandler`：跑在扩展 UI 内的工具（用户态、可复用 actions）；`appOnly` 标记"纯 UI 动作"。也是卡片 `Action.Submit` 的默认消费方。
 - `mcp.uiResources[]` + `frontendTools[].ui.resourceUri`：MCP Apps——agent 调用工具后，宿主按 `ui://` 资源渲染工具结果 UI。
-- 分工：**主路径是后端 MCP（agent 在后台干活）**；前端工具只用于必须发生在用户界面里的动作（打开页签、写剪贴板等）。
+
+### 6.1 硬规则：业务读写禁止放 frontendTools
+
+**agent 必须在没有人打开前台的情况下完成业务操作。** 因此：
+
+| 能力 | 唯一正确落点 | 说明 |
+|---|---|---|
+| 查询业务数据 | `capabilities.mcpServers` | 服务端 MCP 工具；前端不参与 |
+| 写入/流转业务状态 | `capabilities.mcpServers` + **草稿/确认门** | agent 只产出草稿或待确认记录 |
+| 打开页签、滚动定位、写剪贴板、纯会话态 | `mcp.frontendTools` | 必须发生在 UI 里，才允许 |
+| 卡片按钮 `Action.Submit` | `mcp.frontendTools` | 宿主约定，允许 |
+
+**草稿优先（draft-first）**：大多数写操作不要让 agent 直接落终态。
+
+1. MCP 写工具先创建 **draft / pending 记录**（带 revision、幂等键）；
+2. 人在工作台清单里看到草稿，点「确认/发布」；
+3. 确认后才调用与人类按钮**同一份 service** 落终态。
+
+参照实现：`acme.task-center` 的 `task.draft.save` / `task.draft.validate` +
+人工「发布」；不要参照早期把 `order.quote` / `order.transition` /
+`lims.sample.intake` / `lims.sample.operate` 直接放 frontendTools 的做法——
+那是历史欠账，正在收敛。
+
+**验收判据**：不打开任何扩展页面，仅用 agent + MCP 就能完成"查询 → 起草 →
+人工确认 → 落库"；如果某一步必须依赖前端已登录页面里的 React 状态，就是不合格。
 
 ## 7. 常见坑（实测清单）
 
@@ -373,4 +446,8 @@ POST /marketplace/sops/publish        # 用户 JWT；发布方租户取自 token
 | 模型说没有 sop 工具 | 角色/成员 `sopRefs` 为空或引用不可解析 → 平台不下发 `sop` MCP（设计如此，不是 bug） |
 | SOP 改了没生效 | 同版本号不能换内容；改定义必须升 `version`，再让角色依赖刷新到新版 |
 | 点卡没反应 | 卡动作消费方是扩展注册的前端工具 handler：`frontendTools` 为空或未注册 handler 即静默无响应（CRM 现状 `frontendTools:[]`）；`mcp.enabled:false` 不是平台侧闸门，别误判（§2.3 末两条） |
+| 消息里的资源 chip 能点，agent 却读不到 | manifest `uriTemplate` 与服务端 `publicUriTemplate` 不一致，或 `resources/read` 只匹配内部 `uriPattern`。两处必须逐字一致（§2.2.1） |
+| 「＋」里没有「最近」/ 筛选 | 扩展没有注册 provider，或 provider 缺 `recent` / `filters`。声明了 `resources` 不等于有选择器 |
+| 选了资源，点开落在列表页而不是详情 | `openView.params` 的 id 与服务端 `openParam` 对不上，或视图没消费该参数（如订单曾传 `openOrderId` 但列表页已不再读） |
+| 对外文档/消息里出现 `appthen://` | 那是平台目录的内部投影。对外 URI 必须是扩展 manifest 的 `uriTemplate`（§2.2.1） |
 | 不该做的事 | 把真实 token 写进 manifest/skill/日志；教 agent 编造数据"绕过"失败 |
