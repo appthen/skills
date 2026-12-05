@@ -35,6 +35,8 @@
 > **SOP 不是第六张声明面**：manifest 里没有 `sop` 字段。SOP 是独立市场条目，
 > 由角色 `agentConfig.sopRefs` 引用后随角色交付；定义、上架、安装与运行语义见 §2.6。
 
+> `capabilities.metrics` 也不在五张声明面里：它不注入 agent，而是把业务指标挂到团队画布，见 §2.7。
+
 另外两条**前端轨**（按需，不要与上面混）：`mcp.frontendTools`（跑在扩展里的前端工具）与 `mcp.uiResources`（MCP Apps，工具结果渲染 UI）——见 §6。
 
 ## 2. 详细契约
@@ -368,6 +370,80 @@ POST /marketplace/sops/publish        # 用户 JWT；发布方租户取自 token
 | run 卡在门 / 审批按钮点不动 | 当前账号不是 `gate.assignee`；`expiresIn` 到期会按 `onExpire` 收敛 |
 | 模型说「已批准」但 run 没动 | agent 不能代批；确认门必须 assignee 用用户会话操作 |
 | SOP 改了老租户行为没变 | 老租户装的是旧版本；走角色升级/依赖刷新，或发新版本 |
+
+### 2.7 metrics —— 团队指标台（非 agent 声明面）
+
+`capabilities.metrics` 不参与 agent 提示词或工具注入。它声明的是「这个扩展能把哪些业务指标挂到团队画布」，安装在租户内物化后，扩展后端把最新值推给指标台，团队全景画布自动渲染贡献卡。
+
+#### 先声明
+
+```json
+{
+  "capabilities": {
+    "metrics": [
+      {
+        "key": "crm.todo.pending",
+        "label": "待办",
+        "unit": "件",
+        "view": "number",
+        "tone": "warn",
+        "anchors": ["department", "subject"],
+        "visibility": { "kind": "roles", "roleIds": ["role-sales-lead"] },
+        "order": 10,
+        "staleAfter": 1800
+      }
+    ]
+  }
+}
+```
+
+- `key` 是稳定标识（如 `crm.todo.pending`）；**没声明、没安装 / 升级到含该声明的版本，推送会被跳过**（`undefined_metric`）。
+- `view`：`number / percent / progress / sparkline / status / list / text`；`list` 最多 5 行，`series` 最多 24 点。
+- `anchors`：`department`（组织节点）/ `subject`（主体）/ `group`（会话类型），缺省三类全开。
+- `visibility`：`tenant` / `{kind:"roles",roleIds}` / `{kind:"departments",nodeIds}`（含子部门）。外部成员永远看不到团队指标。
+- `staleAfter` 只影响展示上的「已过期」，不会删数据。
+
+#### 后端推送（tenant app 身份）
+
+扩展后端用 **扩展自己的 tenant app AK/SK**，不是服务商 platform token，也不是 owner JWT：
+
+```ts
+import { createChatHubNodeClient } from '@appthen/sdk-node';
+
+const client = createChatHubNodeClient({
+  baseUrl: process.env.APPTHEN_BASE_URL!,
+  tenantApp: {
+    accessKey: process.env.APPTHEN_ACCESS_KEY!,
+    accessSecret: process.env.APPTHEN_ACCESS_SECRET!,
+  },
+});
+
+await client.metrics.push({
+  // source 可省略：服务端固定取令牌里的 appId；传别的 appId 会 403。
+  items: [
+    {
+      anchor: { type: 'department', id: 'node_123' },
+      key: 'crm.todo.pending',
+      value: 7,
+      hint: '其中 2 条今日到期',
+      observedAt: new Date().toISOString(),
+    },
+  ],
+});
+```
+
+- 平台只保**最新值**：按 `observedAt` 覆盖，旧时间戳跳过（`stale_observed_at`）。
+- 部分失败不影响整批：看 `skipped[].reason`（`undefined_metric` / `anchor_unsupported` / `anchor_not_found` / `stale_observed_at` / `invalid`）。
+- 单次最多 50 条、单条序列化后 8KB；`observedAt` 不得超前服务端时间 60 秒。
+- 推送是旁路：业务动作先成功，推送失败记日志、下次触发重推。按业务事实变化推，不要定时空推。
+
+完整用法与失败对照表在 `appthen-platform-sdk` 技能「指标推送」（随 `@appthen/sdk-node` 分发）。
+
+#### 读取与验收
+
+- 读侧 `client.metrics.snapshots()` / `sources()` 需要租户**内部成员的用户令牌**；扩展后端通常只调用 `push()`。
+- 团队画布宿主会订阅 `metric:changed` 并重拉快照，扩展自己的页面不要重复持有团队 socket。
+- 最小验收：声明并安装 / 升级 → 推送一条真实值 → 打开团队画布看到卡片；改业务事实再推 → 卡片更新；换外部成员确认看不到。
 
 ## 3. 平台自动组装（你不需要做的事）
 

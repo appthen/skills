@@ -18,6 +18,8 @@
 
 **B 与 C 不要混用**：B 的 token 代表「**某个人**在某个租户下」；C 的 token 代表「**你的服务商身份**被某个租户授权」。把 C 的 `accessSecret` 放进前端 = 事故。
 
+> 指标回写是另一条机器身份：扩展后端用**扩展自己的 tenant app AK/SK** 调 `client.metrics.push()`，凭证里的 `appId` 就是指标 `source`。它不走 B，也不是 C 的服务商 platform token；见 [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) §2.7 与 `appthen-platform-sdk` 技能「指标推送」。
+
 ---
 
 ## 2. 六条事实（先读，避免用错）

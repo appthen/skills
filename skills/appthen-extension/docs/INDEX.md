@@ -22,6 +22,7 @@
 | **把一条作业流程固化成可执行步骤（顺序 / 状态 / 人工确认门）** | [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) §2.6 | 分清 MCP / skill / SOP 的分工；能发布 SOP（`POST /marketplace/sops/publish`）、用角色 `sopRefs` 交付，并按剧本验收 |
 | **扩展要读你自己的后端数据（员工身份透传）** | [BACKEND-INTEGRATION.md](BACKEND-INTEGRATION.md) | 换票链路、`/identity/me` 验真、多身份切换、CORS 与安全红线 |
 | **你的 SaaS 要批量为租户开通/同步成员/发通知** | `appthen-platform-sdk` 技能（随 `@appthen/sdk-node` 包分发：`node_modules/@appthen/sdk-node/skills/appthen-platform-sdk/SKILL.md`）→ [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | 分清「用户身份」与「服务商身份」，不会把 AK/SK 放进前端 |
+| **要把业务指标挂到团队画布（部门 / 成员 / 小组）** | [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) §2.7 → `appthen-platform-sdk` 技能「指标推送」 | 先在 manifest 声明 `capabilities.metrics` 并安装 / 升级；后端用 tenant app AK/SK 调 `client.metrics.push()`，`source` 自动取 appId。不要用服务商 platform token，也不要把 secret 放前端 |
 | **要给租户发通知 / 消息卡片** | `appthen-platform-sdk` 技能「触达（notify）」段 → [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | `kind` 只用 text/card/resource；跨租户只能发内联卡（按钮带 `url`）；系统/机器人代发声明 `sender.ontology='system'`，真人代发别声明 |
 | **发布 / 审核 / 安装 / 挂载** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §10 → [../SKILL.md](../SKILL.md) §7 | 明白这是**五道门不代表一个动作**；改字节必须升版本；审核方要先约好 |
 | **选获得方式（公开 / 授权）、扩展被工作台引用** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §10「获得方式」「工作台引用扩展的规则」 | 知道授权型免审核、授权在安装时决定；工作台上架会做引用完整性检查 |
