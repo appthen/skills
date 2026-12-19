@@ -73,6 +73,17 @@
 - `serverId` 是注入 key 与审批配置的锚点；`url` / `headers` / `env` 的值可含 `${{ns.key}}` 占位符：
   - `${{secrets.*}}`：daemon 在调用前向平台 `credentials/resolve` 解引用（值只存密文、不进日志）。**默认档（`subjectRef`）凭证写在该成员的「创建者」主体名下**（工作台凭证管理；appId 用扩展 id）；写在该数字成员自己名下只有 `identityMode=self` 时才生效——与下方「调用身份三档」一致。
   - `${{subject.*}}`：平台侧解析（如 `subject.tenantId` 注入你的租户头）。
+  - `${{connector.<appId>.baseUrl}}`：**连接器地址**，平台按当前团队登记的值解析。
+    多租户下同一个扩展会被不同客户安装，各自的实例地址不同，所以**域名不要写死在 url 里**：
+
+    ```json
+    { "serverId": "sci-lims-mcp", "transport": "http",
+      "url": "${{connector.lims.baseUrl}}/mcp/staff/lims" }
+    ```
+
+    `<appId>` 与凭证的 appId 同口径（`secrets.lims.token` → `lims`）。
+    团队管理员在「凭证 → 连接器地址」里登记一次，之后换域名、换实例都不用改扩展、不用发版。
+    该团队没登记时**这条 server 整条不注入**（不会把字面量当 URL 发出去），面板与日志会写明原因。
 - **传输/鉴权首期形态受限**：平台当前只注入 `transport: "http"` + `auth: "none" | "static-header"`；`auth: "oauth"` 与 `transport: "stdio-proxy"` 会被跳过（不注入、不报错），按这两类声明会静默失效——接入前先确认形态。
 - **你的 MCP server 必须自证安全**：自行校验 token、按租户头显式过滤；未配 token 建议 fail-closed（整体关闭 + 结构化错误，便于定位）。
 - `requiresConfirmationTools`：即使会话是 auto-allow，被列出的工具也会**强制出审批卡**（用户在会话里点「允许/拒绝」）。

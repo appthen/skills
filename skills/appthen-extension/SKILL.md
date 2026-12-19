@@ -149,6 +149,8 @@ manifest 的 `capabilities` 块描述"这个扩展能给数字成员（agent）�
 
 装扩展后平台自动完成：声明聚合 → systemPrompt 追加「Extension Resources / Extension Cards / Extension Skills」段 → mcpServers 直连注入 + 审批卡 → `${{secrets.*}}` 调用前解引用。**不要手写给 agent 的提示词。**
 
+⚠️ **多租户扩展不要把第三方域名写死在 `mcpServers[].url`**：同一个包会被不同团队安装，各家的实例地址不同。用 `"url": "${{connector.lims.baseUrl}}/mcp/staff/lims"`，平台按**当前团队登记**的地址解析（团队管理员在「凭证 → 连接器地址」里登记一次）；该团队没登记时这条 server 不注入。
+
 完整字段、可抄样例与端到端验收剧本（"提示词自查 → MCP 取数 → 回卡 → 回资源点开"，含实测坑清单）见 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md)。
 
 ⚠️ **SOP 不属于这五张声明面**：manifest 没有 `sop` 字段。需要固定顺序 / 状态 / 人工确认的流程，SOP 作为**独立市场条目**上架，再由角色 `agentConfig.sopRefs` 引用、随角色安装物化；扩展在这里提供它依赖的 MCP（以及可选的 skill / 卡片）。分工、定义格式、上架与验收见 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6。
