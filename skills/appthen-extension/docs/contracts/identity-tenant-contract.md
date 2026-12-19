@@ -1,7 +1,7 @@
 <!-- 平台契约快照：只读，不要在此处直接改内容 -->
-> **来源**：`nest-server/docs/identity-tenant-contract.md` ｜ **快照基线** `95fc4a8`（2026-09-09）｜ **同步日期** 2026-11-01
-> **权威版本以平台仓库为准**。发现与本快照不一致时：先以平台代码为准，再回来更新本快照与 [INDEX.md](../INDEX.md)。
-> 本文件为什么内联在技能里：我们**不提供对外开放的文档系统**，第三方按技能目录离线阅读即可，不假设能访问平台仓库。
+> **快照类型**：对外身份与租户契约 ｜ **快照基线** `95fc4a8`（2026-09-09）｜ **同步日期** 2026-11-01
+> **权威版本是平台公开 API 的实际行为**。发现与本快照不一致时，以实际行为为准，并把差异反馈给平台方更新 [INDEX.md](../INDEX.md) 的基线与本文件。
+> 本文件随技能分发，第三方按技能目录离线阅读即可。
 
 ---
 # Identity and Tenant Contract
@@ -12,7 +12,7 @@ Updated: 2026-06-15
 
 Related decisions:
 
-- ADR（上游 `nest-server/docs/adr/`，未随技能分发）：0001 租户即团队权威、0002 subject compat 的 user/team 角色边界、0003 client header 为遗留提示
+- 相关决策摘要：0001 租户即团队权威；0002 subject compat 的 user/team 角色边界；0003 client header 为遗留提示
 
 ## 1. Contract Goal
 
@@ -228,7 +228,7 @@ Rules:
      (access token + role), while `localStorage` mirrors the most recent explicit
      login/switch so new tabs inherit it. Reads prefer `sessionStorage` and fall back
      to `localStorage`; writes go to both layers; sign-out clears both layers
-     (see `vibe-workspace/src/services/authStorage.ts`).
+     (implementation detail of the Workbench runtime; extensions must use `ctx.auth`).
 3. CLI must store selected tenant and use a tenant-scoped token.
 4. Workspace Agent `nodeId` should be scoped by tenant and machine identity.
 5. Existing WorkspaceSession remains bound to its original `tenantId / projectId / workspaceId`.

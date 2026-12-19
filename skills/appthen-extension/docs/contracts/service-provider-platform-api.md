@@ -1,7 +1,7 @@
 <!-- 平台契约快照：只读，不要在此处直接改内容 -->
-> **来源**：`nest-server/docs/service-provider-platform-api.md` ｜ **快照基线** `0a9e903`（2026-10-12）｜ **同步日期** 2026-11-18
-> **权威版本以平台仓库为准**。发现与本快照不一致时：先以平台代码为准，再回来更新本快照与 [INDEX.md](../INDEX.md)。
-> 本文件为什么内联在技能里：我们**不提供对外开放的文档系统**，第三方按技能目录离线阅读即可，不假设能访问平台仓库。
+> **快照类型**：对外服务商平台 API 契约 ｜ **快照基线** `0a9e903`（2026-10-12）｜ **同步日期** 2026-11-18
+> **权威版本是平台公开 API 的实际行为**。发现与本快照不一致时，以实际行为为准，并把差异反馈给平台方更新 [INDEX.md](../INDEX.md) 的基线与本文件。
+> 本文件随技能分发，第三方按技能目录离线阅读即可。
 
 ---
 # 服务商（代运营）平台 API 契约
@@ -147,7 +147,7 @@ scope: platform:tenant:create
 > （`SyncOpenRegisteredSubjectDto` + `SubjectDirectoryService.syncOpenSubject`），
 > 走现有 `ActorAuthGuard` + tenant app token，**当前单租户场景立即可用**。
 > 下方 platform 版是在此内核之上加 `targetTenantId` + grant 校验的跨租户封装，待 platform 层落地。
-> 测试：`src/modules/subject-directory/subject-directory-sync.spec.ts` 5 例
+> 平台侧对组织同步链路已有 5 例回归覆盖。
 > （首次创建 / 重复幂等 / 并发 duplicate key 回读 / subjectId 冲突 409 / 缺幂等键 400）。
 > 现状：并发安全由已有的 `{tenantId, source, externalKey}` 唯一索引保证（应用层捕获 11000 后回读）。
 >

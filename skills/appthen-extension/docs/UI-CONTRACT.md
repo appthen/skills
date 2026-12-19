@@ -12,7 +12,7 @@
 | **内容区控件（默认档）** | **`h-8`（32px）** | Button（default/sm=28/icon）、Input、Select 触发器，文本 13-14px |
 | 显式大控件 | `lg` → `h-10`（40px） | 仅在表单主操作等确有需要时通过 `size="lg"` 显式传入 |
 
-规则（vibe-workspace `src/components/ui/*` 已按此实现）：
+规则（宿主共享 UI 组件已按此实现）：
 
 1. **扩展一律吃平台默认档，禁止在扩展 CSS 里写全局控件高度覆盖**（例如 `.page .kit-button { height: N }`）。历史上这类覆盖是"有的大有的小"的根源。需要不同尺寸时用组件的 `size` prop 显式传。
 2. 允许组件级 scoped 样式（BEM 私有前缀 class，如 `.crm-viewtoggle__btn`）；分段控件等特殊部件可以小于默认档但不低于 24px。
@@ -33,7 +33,7 @@
   （`.sp-sec__empty--inset`），不要指望用 Tailwind 原子类覆盖；反过来，元素上没有任何扩展类时用 Tailwind 原子类是安全且推荐的。
   （把 TSX 里的 `style={{...}}` 收敛掉时最容易踩这个坑。）
 - `index.css :root` 中的 `--border-light`、`--text-primary`、`--accent-*`、`--hover-*` 是旧仪表盘深色主题的遗留硬编码：`--border-light` 运行时已由 themeService 派生自当前主题 `panel.border`，其余仍是深色值，**浅色主题下不要直接依赖**。
-- 业务代码不得读取 `ctx.runtime.tenantId` 做分支；租户信息一律来自自有后端会话（shared/auth-client）。
+- 业务代码不得读取 `ctx.runtime.tenantId` 做分支；租户信息一律来自自有后端会话。
 - 自检门禁（新增扩展必跑）：
   ```bash
   # 1) 硬违规：定义了「色源」（RHS 含 #hex / rgb() / hsl()），扣除 §6 业务状态色白名单后必须为 0

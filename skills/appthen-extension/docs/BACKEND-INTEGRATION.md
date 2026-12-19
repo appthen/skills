@@ -1,4 +1,4 @@
-| 服务商 API（形态 C） | 上游 `nest-server/docs/service-provider-platform-api.md` → 本目录 [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) 快照 |# 对接自有后端（扩展 ↔ 你的服务端）
+# 对接自有后端（扩展 ↔ 你的服务端）
 
 > 适用：扩展要读写**你自己**的业务后端（LIMS / ERP / CRM / 工单…），而不只是展示平台数据。
 > 一句话结论：**平台侧不需要任何改造**。扩展用 `ctx.auth.getAccessToken()` 取到平台 token → 你的后端拿它调一次 `GET /identity/me` 验真 → 换成你自己的会话。
@@ -41,7 +41,7 @@
    }
    ```
 
-   `IdentityContext` 字段（`src/modules/identity/identity.types.ts`）：
+   `IdentityContext` 字段（完整快照见 [contracts/identity-tenant-contract.md](contracts/identity-tenant-contract.md)）：
 
    ```ts
    {
@@ -198,7 +198,7 @@ async exchange(body: { appThenToken?: string }) {
 | 选定身份进入（切换身份） | `POST /user/select-tenant-team`，body `{ tenantId, subjectId? }` | 返回**带 `tenantId` + `subjectId` 的新 token**；不传 `subjectId` 用确定性默认身份 |
 | 仅切租户（不带身份选择） | `POST /identity/switch-tenant`，body `{ tenantId }` | 用该租户下的默认身份 |
 
-默认身份的确定性排序：**绑手机号优先 → 主账号 → 创建最早 → `subjectId` 字典序**（`src/modules/user/user.service.ts#selectTenantTeam`）。不要自己写 `find(isPrimary) || [0]` —— 多身份且都没标 primary 时结果不确定。
+默认身份的确定性排序：**绑手机号优先 → 主账号 → 创建最早 → `subjectId` 字典序**。不要自己写 `find(isPrimary) || [0]` —— 多身份且都没标 primary 时结果不确定。
 
 切换身份失败会返回 `403 { code: 'IDENTITY_NOT_BOUND' }`：指定主体不属于当前账号，属于越权，正确拒绝即可。
 
@@ -252,18 +252,3 @@ async exchange(body: { appThenToken?: string }) {
 | 第二次登录被唯一键挡住 | 映射表把 `(tenantId, 本地userId)` 设了唯一键，但平台侧是同人两个主体 | 一个主体一个本地身份；多身份 = 多主体 = 多本地账号 |
 | 审核/管理类接口永远 403 | 平台管理员白名单按 `providerAccountKey` **逐字**匹配 | 见 [PLUGIN_DEV.md](PLUGIN_DEV.md) §10 |
 | 本地能跑、线上 401 | 线上换票接口 CORS 未放行 / baseUrl 仍指本机 | 用构建期环境变量，别硬编码 |
-
----
-
-## 11. 平台代码位置（维护者用，第三方可跳过）
-
-| 事实 | 位置 |
-|---|---|
-| `IdentityContext` 字段 | `src/modules/identity/identity.types.ts` |
-| `/identity/me` 实现 | `src/modules/identity/identity.controller.ts`、`identity.service.ts#getMeFromToken` |
-| 多身份构造与确定性排序 | `src/modules/user/user.service.ts#getMyTenantTeams` / `#selectTenantTeam` |
-| 多身份路由 | `src/modules/user/user.controller.ts`（`/user/get-my-tenants`、`/user/select-tenant-team`） |
-| 平台管理员判定（白名单逐字匹配） | `src/modules/subject-directory/guards/platform-admin.guard.ts` |
-| 服务商 API（形态 C） | 上游 `nest-server/docs/service-provider-platform-api.md` → 本目录 [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) 快照 |
-
-> 参考实现（可跑样板，非平台资产）：某 LIMS 工作台的 `shared/auth-client`（双 realm 会话）+ `extensions/acme.auth-center/src/workbenchSso.ts`（换票与身份指纹）+ 后端 `modules/appthen/{controller,service,entity}`。平台方内部可见；第三方按本文 §3–§6 自己实现即可，不必照抄其框架。

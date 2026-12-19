@@ -5,7 +5,7 @@
 # 关系图建模工作台（P3 扩展）
 
 租户在 Workbench 里可视化定义 `graphmodel/v1` schema（节点类型 + 属性/索引、边类型 + 方向/基数），
-点击「预览 DDL」或「应用建模」调用后端 `nest-server` 的 `/nebula-graph/models/{preview,apply}`。
+点击「预览 DDL」或「应用建模」调用扩展后端的 `/nebula-graph/models/{preview,apply}`。
 
 - 多租户切换**不需要**扩展处理：`ctx.runtime.tenantId` 由宿主注入，后端从 token 推导并锁定专属 space。
 - 后端地址走宿主同源机制：`window.__APPTHEN_API_BASE_URL__` → `import.meta.env.VITE_API_BASE_URL` → 相对路径。
@@ -24,12 +24,12 @@ pnpm dev            # 启动离线 Workbench，自动加载 extensions/* 含本�
 打开后侧边栏出现「关系图建模」→「打开建模工作台」。
 
 ## 端到端测试（连真实后端）
-要让「预览/应用」真正打到 `nest-server`，需让 Workbench 知道后端地址且会话已登录：
+要让「预览/应用」真正打到扩展后端，需让 Workbench 知道后端地址且会话已登录：
 
-1. `nest-server` 已起（`NEBULA_*` 环境变量，默认 `127.0.0.1:9669` + `root/nebula`）。
+1. 扩展后端已起，并已配置图数据库连接。
 2. 让扩展指向后端：在 examples 工作区根建 `.env`，写入
    ```
-   VITE_API_BASE_URL=http://<nest-server 可达地址>:3000
+   VITE_API_BASE_URL=http://<后端可达地址>:3000
    ```
    （dev Workbench 会用它作为 `import.meta.env.VITE_API_BASE_URL`；生产则由宿主 `window.__APPTHEN_API_BASE_URL__` 提供。）
 3. 在**已登录**的 Workbench 中挂载本扩展（publish → install → mount，三步分离）。

@@ -12,6 +12,7 @@
  *   R2 禁止跨技能相对引用（../<其他技能>/…）——单一技能分发场景必断，需要共享
  *      内容就拷贝进本技能（ui-design-quality.md 是先例）；
  *   R3 （可选，--manifest <清单文件>）实际文件集合必须与清单一致——抓"落地丢树"。
+ *   R4 分发包禁止出现内部仓库名、内部源码路径或本机绝对路径。
  *
  * 用法：
  *   node verify-skill.mjs                    # 在技能根目录内运行
@@ -101,6 +102,33 @@ for (const file of allFiles) {
         } else {
           checkedLinks.push(`${relFile} → ${anchorless}`);
         }
+      }
+    }
+  });
+}
+
+// R4：分发包里禁止出现内部仓库名、内部源码路径与本机绝对路径。
+// 对外文档应描述消费者可观察的能力；内部实现位置只留在平台仓库。
+const internalMarkers = [
+  { pattern: /\bnest-server\b/i, label: '内部服务仓库名' },
+  { pattern: /\bappthen-open-capabilities\//i, label: '内部文档仓库路径' },
+  { pattern: /\bsci-solution\//i, label: '内部项目路径' },
+  { pattern: /\bsrc\/modules\b/i, label: '平台内部源码路径' },
+  { pattern: /\bvibe-workspace\/src\//i, label: '平台内部源码路径' },
+  { pattern: /\bpackages\/appthen-host-sdk\/src\//i, label: '平台内部源码路径' },
+  { pattern: /\bappthen-workspace\/src\//i, label: '平台内部源码路径' },
+  { pattern: /(?:^|[\s`(])(?:openspec|deliverables|roadmap)\//i, label: '内部规划或交付路径' },
+  { pattern: /\/Users\//i, label: '本机绝对路径' },
+  { pattern: /[A-Z]:\\Users\\/i, label: '本机绝对路径' },
+];
+for (const file of allFiles) {
+  if (!/\.(md|json|yaml|yml)$/.test(file)) continue;
+  const relFile = relOf(file);
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  lines.forEach((line, idx) => {
+    for (const marker of internalMarkers) {
+      if (marker.pattern.test(line)) {
+        problems.push(`R4 内部路径泄露: ${relFile}:${idx + 1} → ${marker.label}`);
       }
     }
   });

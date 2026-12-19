@@ -123,7 +123,7 @@
 - luminance > 0.5 → 黑色文字(`#000`)
 - luminance ≤ 0.5 → 白色文字(`#FFF`)
 
-参考实现:`appthen-workspace/src/services/themeService.ts` 的 `pickContrastColor()` 函数。
+按 WCAG 相对亮度算法实现；不要按固定主题或业务色硬编码前景色。
 
 ---
 

@@ -1,10 +1,10 @@
 # AppThen 扩展开发规范
 
-这是 AppThen Workbench 外部扩展的详细规范。Agent 开发任务优先加载 `skills/appthen-extension/SKILL.md`，再按需查阅本文档；扩展开发应使用离线扩展工作区和稳定扩展契约 v1，不再使用旧的 `src/modules` 插件流程。
+这是 AppThen Workbench 外部扩展的详细规范。Agent 开发任务优先加载 `skills/appthen-extension/SKILL.md`，再按需查阅本文档；扩展开发应使用离线扩展工作区和稳定扩展契约 v1，不再使用旧的宿主内部插件流程。
 
 **不知道先看哪篇**：从 [INDEX.md](INDEX.md)（场景路由表）进。接自有后端（换票 / 多身份）见 [BACKEND-INTEGRATION.md](BACKEND-INTEGRATION.md)。
 
-宿主或扩展变更后的回归验收，以 [SKILL.md](../SKILL.md) 的 **Completion Checklist** 加本文 §10 的五道门为准（发布 / 安装 / 挂载是三个独立动作）。宿主侧的完整回归清单在**仓库内** `vibe-workspace/docs/EXTENSION-RUNTIME-REGRESSION.md`（技能分发包不含该文件，故只标路径不作链接）。
+宿主或扩展变更后的回归验收，以 [SKILL.md](../SKILL.md) 的 **Completion Checklist** 加本文 §10 的五道门为准（发布 / 安装 / 挂载是三个独立动作）。宿主侧完整回归由平台方执行；扩展方按本技能给出的清单完成自己的验收。
 
 ## 1. 快速开始
 
@@ -581,7 +581,7 @@ const voice = useVoiceMessage({
 | `voice.tts.*` / `voice.asr.*` 桌面端 | 未实现（`./voice` 里的 `voicePlayback` 会自动走 `product-web`，不影响扩展） | 平台 |
 | iOS 壳 | 全仓零 `.swift`，尚不存在 | 平台 |
 
-权威源是 SDK 源码：`packages/appthen-host-sdk/src/media-params.ts`（参数与格式裁决）/ `media.ts`（DTO 与 client）/ `voice.ts` / `tts.ts` / `web-providers.ts`（降级实现）；语音对外面是 `vibe-workspace/src/voice/sdk.ts`。本节与代码不一致时**以代码为准**，并回来更新本节。
+字段、默认值与可用性以当前安装的 `@appthen/vibe-workspace/host`、`@appthen/vibe-workspace/voice` 类型声明和运行时探测结果为准；本节与 SDK 不一致时以 SDK 为准，并反馈平台方更新本节。
 
 ## 7. 路由和页签
 
@@ -695,7 +695,7 @@ const viewFileId = ctx.views.openEditor({
 
 - Dialog 用于确认、创建、编辑和权限变更等聚焦任务；Drawer 用于详情、筛选、分享和配置等上下文任务。
 - 优先从 `@appthen/vibe-workspace/overlay` 引入共享组件。
-- 基础 UI 从 `@appthen/vibe-workspace/ui` 引入 `Workbench` 前缀组件；不要从 `src/components/ui` 或其他宿主内部路径导入。
+- 基础 UI 从 `@appthen/vibe-workspace/ui` 引入 `Workbench` 前缀组件；不要从任何宿主内部路径导入。
 - 面向 Coding 风格的企业协作扩展可从 `@appthen/vibe-workspace/coding-kit` 引入 `Coding*` primitives/patterns，并同时引入 `@appthen/vibe-workspace/styles.css`，在业务根节点使用 `.coding-kit`。
 - 公共组件、模板和验证标准以 [`UI-CONTRACT.md`](UI-CONTRACT.md) 为准，Workbench Kit 负责提供可运行示例。
 - 控件高度吃平台默认档：Button/Input/Select 默认 32px（工作台密集 UI 尺度，平台 Chrome 为 28px），需要更大时显式 `size="lg"`（40px）。不要在扩展 CSS 里写全局控件高度覆盖；完整尺度体系与主题变量规则见 [`UI-CONTRACT.md`](UI-CONTRACT.md)。
@@ -735,8 +735,7 @@ const viewFileId = ctx.views.openEditor({
 3. **提交 + 平台审核** —— `POST /marketplace/my/resources/:resourceId/submit`（扩展的
    `resourceId` 即 `appId`）后由 `POST /marketplace/admin/review/:resourceId` 放行；
    审核方必须是**平台管理员**（`APPTHEN_PLATFORM_ADMIN_USER_IDS` 白名单），租户开发者不能自己给自己转正。
-   ⚠️ 白名单是**逐字**匹配账号库里的 `providerAccountKey`，不是匹配手机号本身。平台侧的实际判定
-   （`src/modules/subject-directory/guards/platform-admin.guard.ts`）是：按 `(tenantId, subjectId)`
+   ⚠️ 白名单是**逐字**匹配账号库里的 `providerAccountKey`，不是匹配手机号本身。平台侧的实际判定是：按 `(tenantId, subjectId)`
    取出该主体的**全部** `casdoor` / `phone` 且 `status=active` 账号，再与白名单取交集。
    同一主体通常同时挂着两条 —— `provider=casdoor / key=phone:<号码>` 与 `provider=phone / key=<裸号码>`
    （这是设计的双写，不是脏数据），所以**配 `phone:<号码>` 一条就够**；裸号码只在「该主体从未用过

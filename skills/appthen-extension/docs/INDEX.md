@@ -37,16 +37,16 @@
 
 ## 2. 平台契约快照（只读，别在这里改）
 
-这两份是平台仓库原文的**逐字快照**，为的是让第三方不用访问平台仓库也能看到字段级契约。
+这两份是随技能分发的**对外契约快照**，为的是让第三方不用访问任何内部文档系统也能看到字段级契约。
 
-| 文件 | 讲什么 | 什么时候必读 | 平台权威源 |
+| 文件 | 讲什么 | 什么时候必读 | 快照基线 |
 |---|---|---|---|
-| [contracts/identity-tenant-contract.md](contracts/identity-tenant-contract.md) | 身份与租户模型：`/identity/me`、`/identity/tenants`、`/identity/switch-tenant`、`subjectContext`、compat 字段边界 | 做 [BACKEND-INTEGRATION.md](BACKEND-INTEGRATION.md) 的形态 B 时 | `nest-server/docs/identity-tenant-contract.md` |
-| [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | 服务商（代运营）：AK/SK → platform token、scopes、grant 状态机、`loginIdentifiers`、`identityLabel`、错误码 | 做形态 C（`@appthen/sdk-node`）时 | `nest-server/docs/service-provider-platform-api.md` |
+| [contracts/identity-tenant-contract.md](contracts/identity-tenant-contract.md) | 身份与租户模型：`/identity/me`、`/identity/tenants`、`/identity/switch-tenant`、`subjectContext`、compat 字段边界 | 做 [BACKEND-INTEGRATION.md](BACKEND-INTEGRATION.md) 的形态 B 时 | `95fc4a8` · 2026-09-09 |
+| [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | 服务商（代运营）：AK/SK → platform token、scopes、grant 状态机、`loginIdentifiers`、`identityLabel`、错误码 | 做形态 C（`@appthen/sdk-node`）时 | `0a9e903` · 2026-10-12 |
 
-**快照纪律**：与平台实现不一致时，**以平台代码为准**，然后回来同时更新「快照 + 本表」。不要在快照里追加本仓自己的结论——结论写进上面那些「用法类」文档。
+**快照纪律**：若实际 API 行为与快照不一致，**以实际行为为准**，并把差异反馈给平台方更新「快照 + 本表」。不要在分发包里自行补结论——用法类判断写进上面的教程文档。
 
-**字段级契约单一落点**：能力 / 视图 API（`registerEditorView`、`ctx.views.*`、badge、链接等）的字段说明与代码样例只写在 `PLUGIN_DEV.md`（视图相关见 §7、浮层见 §9）。**媒体与语音能力（选图 / 拍照 / 看图 / 播放 / 录音 / 转写 / 听写）的按端矩阵、统一入口（`@appthen/vibe-workspace/host` 与 `@appthen/vibe-workspace/voice`）、入参出参与坑清单也只写在 `PLUGIN_DEV.md` §6.1**，权威源是平台 SDK 的 `packages/appthen-host-sdk/src/media-params.ts`（默认值 / 校验 / 格式裁决）/ `media.ts` / `voice.ts` / `tts.ts` / `web-providers.ts`（浏览器降级）与 `vibe-workspace/src/voice/sdk.ts`（语音对外面）。`SKILL.md` 只保留路由与一句结论，其他文档复制字段视为文档缺陷——两份手抄必然漂移。
+**字段级契约单一落点**：能力 / 视图 API（`registerEditorView`、`ctx.views.*`、badge、链接等）的字段说明与代码样例只写在 `PLUGIN_DEV.md`（视图相关见 §7、浮层见 §9）。**媒体与语音能力（选图 / 拍照 / 看图 / 播放 / 录音 / 转写 / 听写）的按端矩阵、统一入口（`@appthen/vibe-workspace/host` 与 `@appthen/vibe-workspace/voice`）、入参出参与坑清单也只写在 `PLUGIN_DEV.md` §6.1**，字段与默认值以当前安装的 `@appthen/vibe-workspace/host`、`@appthen/vibe-workspace/voice` 类型声明和运行时报错为准；`SKILL.md` 只保留路由与一句结论，其他文档复制字段视为文档缺陷——两份手抄必然漂移。
 
 ---
 
@@ -73,6 +73,6 @@ skills/appthen-extension/
 
 ## 4. 覆盖边界的诚实说明
 
-- **平台侧对外文档（`appthen-open-capabilities/collaboration-workbench/*`）落后于本技能**：那几篇仍写着 `export const plugin: AppThenPlugin` 对象导出与 `registerMainView`，而当前稳定契约是 `export activate(ctx)` + `ctx.capabilities.registerSidebarView/registerEditorView`，且**禁止**外部扩展使用 `registerMainView`。**以本技能为准**，不要照那几篇写代码。
-- 本技能**不覆盖**：AppThen 应用引擎（VFS 页面/组件）→ 见 `appthen-application` 技能；平台内部实现 → 见平台仓库。
+- **扩展契约以本技能为准**：当前稳定入口是 `export activate(ctx)` + `ctx.capabilities.registerSidebarView/registerEditorView`，外部扩展**禁止**使用 `registerMainView`。看到旧版对象导出示例时，按本技能的稳定契约改。
+- 本技能**不覆盖** AppThen 应用引擎（VFS 页面/组件）；那部分见 `appthen-application` 技能。
 - 如果某条链在本目录内走不通（链接指向缺失文件、或与平台实现冲突），这属于**技能缺陷**，请按「场景 → 文件 → 结论」记一条反馈给平台方，不要自己脑补补丁。

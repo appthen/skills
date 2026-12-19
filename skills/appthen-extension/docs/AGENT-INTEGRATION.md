@@ -2,7 +2,7 @@
 
 这是 [SKILL.md](../SKILL.md) 的配套规范：扩展做完界面之后，如何把**业务能力**接给会话里的数字成员（AI Agent），让用户在群聊里 @ 它即可查数据、发卡片、点开视图。
 
-基线样例：`acme.customer-management`（CRM，sci-solution 工作区）——manifest、react 卡片组件、服务端 MCP（`sci-solution/server/src/modules/mcp`）都可以直接抄。
+基线结构：manifest 声明能力 → React 卡片组件渲染结果 → 服务端 MCP 提供业务工具。下文给最小可运行骨架，按你的业务替换命名与数据结构。
 
 ## 0. 心智模型
 
@@ -252,7 +252,7 @@ skill 是注入提示词的一段说明书：模型可能跳步、重试，把�
 
 #### 定义体
 
-服务端唯一语义出处：`src/modules/sop/sop.types.ts`；发布校验：`sop-definition.util.ts`。最小可抄样例（与 `demo.sample-check@0.2.0` 同构）：
+SOP 定义字段以发布接口的校验结果为准。最小可运行样例（与 `demo.sample-check@0.2.0` 同构）：
 
 ```jsonc
 {
@@ -473,7 +473,7 @@ await client.metrics.push({
 ## 5. 生效与刷新语义（避免"我改了怎么没用"）
 
 - **安装快照**：能力声明在"安装"时固化。改 manifest 后有三条路：①正式环境**发新版本 + 审核转正 + 升级安装**（市场侧已支持「发现新版 → 显式升级」，见 PLUGIN_DEV §10）；②开发期重启 serve 后在「本地调试」移除 → 重新加入；③`mcpServers` / 凭证类改动**无需重装**，下一条消息自动重建（见下条）。**dataSchema 等非 mcp 字段的刷新走 ①/②**。
-- **自动重建（已实现）**：只有 **`mcpServers` 声明修订号 + 相关凭证修订号**进了 `configFingerprint`（`resolveExtensionDeclarationsRevision` / `resolveExtensionCredentialsRevision`，见 `src/modules/conversation-runtime/resolved-runtime-config.service.ts`）⇒ 改连接器 url/headers/env/审批清单或改凭证，**下一条消息自动重建会话生效**（N7 刷新链）。
+- **自动重建（已实现）**：平台只把 **`mcpServers` 声明修订号 + 相关凭证修订号**纳入运行时配置指纹 ⇒ 改连接器 url/headers/env/审批清单或改凭证，**下一条消息自动重建会话生效**。
 - **尚未纳入（2026-11-01 复核仍为真）**：`resources` / `cardTemplates` / `skills` 的声明修订号**仍不在指纹**（上面那个函数只哈希 `capabilities.mcpServers`）⇒ 新装/改卡/改技能对"已经存在的旧会话"的生效时机不确定；**验收新能力时新建会话最稳**。
 - **SOP 走自己的生效链**：SOP 不在扩展 manifest 里，修订号也不进 `configFingerprint`。改 SOP = 发新版本（同版本号禁止换内容）→ 角色升级/依赖刷新（`dependencies:'pin'|'latest'`）→ 安装物化。已启动的 `run` 钉在启动时的 `version + definitionHash` 快照上，不受后续更新影响；交付侧用 `delivery.sops[].drift` 判断是否落后。详见 §2.6。
 - **安装参数 ≠ 声明变更**：市场安装可按租户传 `config`（如对接标识），后续用 `PATCH /marketplace/my/installs/:resourceId/config` 浅合并更新（`null` 删键），**不触发重新物化**、也不改扩展声明本身。
