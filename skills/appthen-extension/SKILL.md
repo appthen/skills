@@ -166,6 +166,7 @@ Use public APIs only:
 - `ctx.capabilities.setSidebarBadge`
 - `ctx.capabilities.setEditorTabBadge`
 - `ctx.views.openEditor` / `ctx.views.closeEditor` / `ctx.views.setCloseGuard` / `ctx.views.setTitle`
+- `ctx.ui.openImagePreview`（全屏看大图：移动端原生 / 桌面与浏览器宿主内置查看器，三端统一；不要自己写看图浮层，见 PLUGIN_DEV §6.1）
 - `ctx.links.create` / `ctx.links.open`
 - `ctx.runtime` and `ctx.auth`
 

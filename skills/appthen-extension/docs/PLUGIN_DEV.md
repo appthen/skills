@@ -356,6 +356,21 @@ import { mediaClient, appthenRequest, humanInteractionTimeoutMs } from '@appthen
 
 同一行调用，有宿主的端走 native（相册 / 相机 / 系统播报），没有宿主时由 SDK **自动**落到浏览器实现（`<input type=file>` / `speechSynthesis` / `navigator.clipboard` / `webkitSpeechRecognition`）。**不要**自己装 `@appthen/host-sdk`，也**不要**手拼 `window.appthenHost.request` —— 手拼会绕过降级层，于是同一件事在浏览器里「不能用」，每个扩展只好各自再写一遍浏览器版，这正是需要避免的重复实现。
 
+**看大图（点开图片）只有一个入口，不要自己写浮层**：
+
+```ts
+// activate(ctx) 里直接拿到；组件里没有 ctx 就用 @appthen/vibe-workspace/host-services 的同名函数
+ctx.ui.openImagePreview({
+  url,                            // http(s) 或 data:image；宿主要能独立取到（blob: 不行）
+  name: '现场照片.png',
+  caption: 'image/png · 181.4 KB', // 可选
+});
+```
+
+`openImagePreview` 是宿主看图能力的**跨端统一封装**：移动端走原生 `media.previewImage`（捏合 / 双击 / 下拉关闭 / 物理返回键），桌面端与纯浏览器走宿主内置查看器（缩放 / 下载 / 标题）。扩展只写这一行 —— 不用探测端、不用判断有没有宿主，**也不要**自己套 Dialog + `<img>` 或自己装 `yet-another-react-lightbox`。等价入口：`@appthen/vibe-workspace/host-services` 的 `openImagePreview`（与 `ctx.ui.openImagePreview` 同一实现）。
+
+⚠️ 这个入口是 2026-12-21 才补的：此前只在 SDK 层有 `mediaClient.previewImage` 且只有移动端实装，宿主自己的统一看图封装也没公开，于是各扩展只能自己画预览（例如用 Dialog + `<img>` 自建一个看图框）。老代码里的自建看图浮层请迁到 `openImagePreview`。
+
 #### 6.1.1 能力矩阵（按端，已核对各端源码）
 
 ⚠️ **先读符号定义**。同一个「不可用」有四种成因，处理方式完全相反 —— 只用一个 ❌ 会让人误判成「桌面端很残、浏览器什么都没」：
@@ -371,7 +386,7 @@ import { mediaClient, appthenRequest, humanInteractionTimeoutMs } from '@appthen
 |---|---|---|---|---|
 | `media.pickImage` | 相册/磁盘选图，**返回 dataURL** | ✅ expo-image-picker | ✅ `dialog.showOpenDialog` + `nativeImage` | 🌐 `<input type=file>` + canvas 重编码（2026-11 补的降级，默认值/校验/格式裁决与两端同一套） |
 | `media.captureImage` | 调起相机拍一张 | ✅ expo-image-picker | ⛔ **平台没做**：注释口径是「没摄像头就不声明」，但 Electron 用 `getUserMedia` 拍得到 | ⛔ 刻意不做（`getUserMedia` 拿到的是视频流，不是「拍一张给我文件」的语义） |
-| `media.previewImage` | **宿主界面**全屏看大图 | ✅ react-native-image-viewing | ⛔ 刻意不做：桌面看图是编辑器/浏览器的事 | ⛔ 页面自己 lightbox 兜底 |
+| `media.previewImage` | **宿主界面**全屏看大图（**扩展请用 `openImagePreview`，见上**） | ✅ react-native-image-viewing | ⛔ 原生方法未接；由 `openImagePreview` 落宿主内置查看器 | ⛔ 无宿主界面；由 `openImagePreview` 落宿主内置查看器 |
 | `voice.speak` / `voice.stopSpeaking` | 系统 TTS 播报（音色随设备走） | ✅ expo-speech | 🌐 **`speechSynthesis`**（桌面壳 `grep -r voice` 零命中，靠降级） | 🌐 `speechSynthesis` |
 | `voice.listen` / `voice.stopListening` | 系统听写（说话→文字） | 🚧 声明了但 `modules/appthen-stt` 零 `.kt`，恒失败 | 🌐 `webkitSpeechRecognition`（⚠️ Electron 缺 Google API key，多数机器实际不可用） | 🌐 `webkitSpeechRecognition`（Chrome 可用） |
 | `voice.tts.speak` / `voice.tts.stop` | 产品 TTS（后端合成，音色统一） | ✅ 仅 Android 且 `AppthenVoiceTts` 模块在 | ⛔ 未实现，且**刻意不做 web 降级** | ⛔ 刻意不做：让 `speechSynthesis` 兜底会骗用户以为在听产品音色；页面自走 `product-web`（直连 `/voice-runtime/tts` 取音频自己播） |
@@ -399,12 +414,12 @@ import { mediaClient, appthenRequest } from '@appthen/vibe-workspace/host';
 | 能力 | 拿不到的原因 | 你的替代方案 |
 |---|---|---|
 | `media.captureImage`（桌面 / 浏览器） | 桌面壳未注册；浏览器刻意不做（`getUserMedia` 是视频流，不是「拍一张给我文件」） | 桌面/网页里退化成「选图」；确实要拍照就自己用 `getUserMedia` + canvas（**这段 SDK 故意不封装**：取景 UI 是产品界面，不是桥能力） |
-| `media.previewImage`（桌面 / 浏览器） | 桌面看图归编辑器/浏览器；浏览器没有「宿主界面」可借 | 自己渲染全屏浮层，**用成熟库**（宿主的看图用的是 `yet-another-react-lightbox`），别手写捏合/双击 |
+| `media.previewImage` 原生方法（桌面 / 浏览器） | 该方法是「交宿主原生界面」，这两端没有；但**扩展不需要它** | **直接调 `ctx.ui.openImagePreview`**（或 `@appthen/vibe-workspace/host-services` 的 `openImagePreview`）：桌面/浏览器自动用宿主内置查看器，**不要**再自己写浮层或自己装库 |
 | `voice.tts.*`（桌面 / 浏览器） | 未实现，且刻意不做 web 降级（`speechSynthesis` 会让人以为在听产品音色） | 用 `@appthen/vibe-workspace/voice` 的 **`voicePlayback.speak()`** —— 里面就是 `product-web` 通道（直连 `POST /voice-runtime/tts` 取音频自己播），有宿主的端自动换原生播放器 |
 | `voice.asr.*`（桌面 / 浏览器） | 未实现，无降级 | 用 **`transcribeAndSaveVoice()`**（一步转写并写回消息；只转不存用 `transcribeVoiceBlob()`）—— 内部走 `/voice-runtime` 回合链，不是简单 POST。或听写用 `useDictation()`（四通道自动选） |
 | 播放已有音频 / 录一段音频 | **不缺**：本来就没有宿主方法（音频字节刻意不过桥），但 `./voice` 已经用页面能力实现好了 | 播放用 **`useAttachmentAudio()`**（租约、进度、seek、被抢自动停）、播报用 `voicePlayback.speak()`；录音用 **`useVoiceMessage()`**（含时长与电平）。**不要**自己 `new Audio()` 或裸用 `MediaRecorder` —— 不走 `audioSession` 租约就会两条音频同时响、或切走后旧的还在播 |
 
-一句话：**能用统一入口的一律用统一入口；实在没有的（拍照取景、看图浮层）才写浏览器代码 —— 那两项属于产品界面，不是"各自实现多余"。**
+一句话：**能用统一入口的一律用统一入口（看图也是，`openImagePreview` 已覆盖三端）；实在没有的（拍照取景）才写浏览器代码 —— 那项属于产品界面，不是"各自实现多余"。**
 
 两条最容易误解的事实：
 
@@ -547,7 +562,7 @@ const voice = useVoiceMessage({
 - 两条音频不共享租约 → 同时响，或者切走以后旧的还在后台播；
 - 浏览器自动播放策略 → 无用户手势的 `play()` 直接被拒。
 
-**看图**：移动端优先 `media.previewImage({ url, name, caption })`（Promise 在**用户关闭预览后**才 resolve；私有附件必须是宿主能独立取到的直链，只对页面会话有效的地址宿主取不到会白屏）。网页/桌面端自己渲染全屏浮层时**用成熟库**（宿主的看图用的是 `yet-another-react-lightbox`），不要手写捏合/双击/拖拽手势——那是一条独立的产品线。
+**看图**：统一用 `ctx.ui.openImagePreview({ url, name, caption })`（或 `@appthen/vibe-workspace/host-services` 的 `openImagePreview`）—— 移动端自动走原生 `media.previewImage`（Promise 在**用户关闭预览后**才 resolve），桌面端与浏览器自动走宿主内置查看器；扩展不用判断端，也**不要**自己写全屏浮层或自己装 `yet-another-react-lightbox`。私有附件必须是宿主能独立取到的直链（`http(s)` 或 `data:image`；`blob:` 只在页面会话内有效，宿主取不到）。`width/height` 能传就传，否则网页端缩放会被静默关掉（宿主会自动探一次尺寸兜底）。
 
 #### 6.1.4 坑（每条都有出处，不是猜测）
 
@@ -564,6 +579,7 @@ const voice = useVoiceMessage({
 
 **已解决，不要再自己造**：
 
+- **看图有统一入口了（2026-12-21）**：`ctx.ui.openImagePreview({ url, name, caption })`，同一函数也从 `@appthen/vibe-workspace/host-services` 导出（组件里没有 ctx 时用）。移动端走原生看图、桌面与浏览器走宿主内置查看器 —— 扩展不要自己套 Dialog + `<img>` 或自己装 `yet-another-react-lightbox`。入口走的是跨 bundle 的 `globalThis` 桥（原理同 `getWorkbenchHostBridge`），不会把查看器打进扩展包。
 - **`@appthen/vibe-workspace/host` 已上线**：暴露 `appthenRequest` / `appthenSubscribe` / `mediaClient` / `voiceAsrClient` / `voiceTtsClient` / `desktopClient`，以及错误码、默认值、入参校验函数。扩展不需要手拼信封，也不需要自己装 `@appthen/host-sdk`（装了会多一份实例、且版本与宿主契约容易漂移）。
 - **`@appthen/vibe-workspace/voice` 已上线**：录音（`useVoiceMessage` / `web-recorder`）、播放与音频租约（`voicePlayback` / `useAttachmentAudio` / `audioSession`）、**「转文字 + 落库」一体化（`transcribeAndSaveVoice`）及其原子件（`transcribeVoiceBlob` / `transcribeVoiceAttachment` / `saveVoiceTranscript`）**、听写（`useDictation`，四通道自动选）、运行时客户端（`getVoiceRuntimeCapabilities` / `openVoiceTurn` / `feedVoiceTurnAudio` / `finishVoiceTurn` / `synthesizeSpeech`）。**后端地址与登录凭据已内置**：地址走 `resolveApiBaseUrl()`（宿主启动时把解析结果写进 `window.__APPTHEN_API_BASE_URL__`，所以扩展与宿主同一个后端，包括移动端真机），凭据走 `getAuthHeaders()`（当前登录态）。扩展**不要**自己拼 URL、不要自己带 token，也不要自己 `new Audio()` 播附件（不走租约就会和别的音频抢）。
 - **「录 → 转写 → 落库」的串法已收进 SDK**：`transcribeAndSaveVoice({ audio, target? })` 吃**内存字节或远端 URL**两种来源，落库结果用返回值 `saveState` 表达（`saved` / `skipped` / `failed`）而不是异常 —— 「落库失败别报成识别失败」这条现在只有一处实现。`transcribeVoiceBlob({ blob })` 让刚录完的 `File` **不必先上传**就能拿文字（省一次无意义上行）；转写失败时音频不消费，可照常发送或重试。
@@ -577,7 +593,7 @@ const voice = useVoiceMessage({
 |---|---|---|
 | `media.captureImage` 桌面端 | Electron 有 `getUserMedia`，做得到，只是没做 | 平台（提需求） |
 | `media.captureImage` 浏览器端 | **刻意不做**（视频流语义 ≠「拍一张给我文件」） | 不补，页面自己拍 |
-| `media.previewImage` 桌面端 | 桌面看图归编辑器/浏览器 | 平台（可做可不做） |
+| `media.previewImage` 桌面端原生方法 | 未实现；但扩展已由 `openImagePreview` 覆盖（桌面/浏览器走宿主内置查看器），不再影响扩展 | 平台（可做可不做） |
 | `voice.tts.*` / `voice.asr.*` 桌面端 | 未实现（`./voice` 里的 `voicePlayback` 会自动走 `product-web`，不影响扩展） | 平台 |
 | iOS 壳 | 全仓零 `.swift`，尚不存在 | 平台 |
 
