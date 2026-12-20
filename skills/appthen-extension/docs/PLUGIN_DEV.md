@@ -371,6 +371,30 @@ ctx.ui.openImagePreview({
 
 ⚠️ 这个入口是 2026-12-21 才补的：此前只在 SDK 层有 `mediaClient.previewImage` 且只有移动端实装，宿主自己的统一看图封装也没公开，于是各扩展只能自己画预览（例如用 Dialog + `<img>` 自建一个看图框）。老代码里的自建看图浮层请迁到 `openImagePreview`。
 
+**其余宿主能力：`ctx.host` 是 npm `@appthen/host-sdk` 的全量透传。** 绝大多数产品功能由扩展实现，宿主能做的能力都应经这里拿得到 —— 宿主创建 `ctx` 时把同一个 SDK 命名空间注入进来，扩展不用再猜该 import 哪个包；SDK 以后新增的导出这里自动可见：
+
+```ts
+// activate(ctx) 里直接可用；组件里拿不到 ctx 时从 @appthen/vibe-workspace/host 引（同一份 SDK）
+const { mediaClient, clipboardClient, scanClient, voiceAsrClient, voiceTtsClient, desktopClient } = ctx.host;
+await clipboardClient.tryWrite(text);
+if (await ctx.host.hasCapability('scan.start')) await scanClient.start({});
+// 未单独封装成客户端的方法走原始桥：
+await ctx.host.appthenRequest('notifications.show', { title: '构建完成', body: '…' });
+```
+
+| 需求 | 入口（`ctx.host.*`；等价 `@appthen/vibe-workspace/host` 的同名导出） |
+|---|---|
+| 选图 / 拍照 | `mediaClient.pickImage` / `mediaClient.captureImage` |
+| 看大图 | `ctx.ui.openImagePreview`（三端统一；别直接调 `mediaClient.previewImage`） |
+| 剪贴板 | `clipboardClient.write` / `read` / `tryWrite` / `tryRead` |
+| 扫码 | `scanClient.start`（先 `hasCapability('scan.start')`；没有 ctx 的组件可用 `@appthen/vibe-workspace/host-services` 的 `captureScanWithHost`，已把取消 / 不可用 / 权限拒绝分好类） |
+| 产品语音 | `voiceAsrClient` / `voiceTtsClient`（录音、播放、转写一体化的 hooks 仍在 `@appthen/vibe-workspace/voice`） |
+| 桌面端 | `desktopClient`（`getVersion` / `dialog.chooseDirectory` / `daemon.*` / `updater.*` …，调用前先探测） |
+| 其它宿主方法 | `appthenRequest` / `appthenSubscribe`（应用版本、通知、外链、daemon、updater…全在 SDK 导出里） |
+| 能力探测 | `ctx.host.capabilities({ refresh? })` / `ctx.host.hasCapability(method)`（握手 `host.info` 的 capabilities，会话内缓存、失败不缓存；组件里可用 `@appthen/vibe-workspace/host-services` 的同名导出） |
+
+⚠️ 以下属于**宿主壳自己的职责**，扩展不要直接调：`auth.logout`、`navigation.back.*`、`settings.open`、`keepalive.*`、`push.register`、`events.publish`（会破坏返回键栈 / 登录态 / 保活策略）。`updater.*`、`daemon.*`、`logs.openDirectory` 仅在明确做桌面运维面板时使用。
+
 #### 6.1.1 能力矩阵（按端，已核对各端源码）
 
 ⚠️ **先读符号定义**。同一个「不可用」有四种成因，处理方式完全相反 —— 只用一个 ❌ 会让人误判成「桌面端很残、浏览器什么都没」：
@@ -580,6 +604,7 @@ const voice = useVoiceMessage({
 **已解决，不要再自己造**：
 
 - **看图有统一入口了（2026-12-21）**：`ctx.ui.openImagePreview({ url, name, caption })`，同一函数也从 `@appthen/vibe-workspace/host-services` 导出（组件里没有 ctx 时用）。移动端走原生看图、桌面与浏览器走宿主内置查看器 —— 扩展不要自己套 Dialog + `<img>` 或自己装 `yet-another-react-lightbox`。入口走的是跨 bundle 的 `globalThis` 桥（原理同 `getWorkbenchHostBridge`），不会把查看器打进扩展包。
+- **宿主能力全量透传（2026-12-21）**：`ctx.host` 是 npm `@appthen/host-sdk` 的完整命名空间（媒体、剪贴板、扫码、产品语音、桌面端客户端与原始桥全在）+ `capabilities()` / `hasCapability()` 探测助手；`@appthen/vibe-workspace/host` 同步改为 `export *` 全量转出（补上了此前手挑名单漏掉的 `scanClient`），以后 SDK 新增导出自动可用。
 - **`@appthen/vibe-workspace/host` 已上线**：暴露 `appthenRequest` / `appthenSubscribe` / `mediaClient` / `voiceAsrClient` / `voiceTtsClient` / `desktopClient`，以及错误码、默认值、入参校验函数。扩展不需要手拼信封，也不需要自己装 `@appthen/host-sdk`（装了会多一份实例、且版本与宿主契约容易漂移）。
 - **`@appthen/vibe-workspace/voice` 已上线**：录音（`useVoiceMessage` / `web-recorder`）、播放与音频租约（`voicePlayback` / `useAttachmentAudio` / `audioSession`）、**「转文字 + 落库」一体化（`transcribeAndSaveVoice`）及其原子件（`transcribeVoiceBlob` / `transcribeVoiceAttachment` / `saveVoiceTranscript`）**、听写（`useDictation`，四通道自动选）、运行时客户端（`getVoiceRuntimeCapabilities` / `openVoiceTurn` / `feedVoiceTurnAudio` / `finishVoiceTurn` / `synthesizeSpeech`）。**后端地址与登录凭据已内置**：地址走 `resolveApiBaseUrl()`（宿主启动时把解析结果写进 `window.__APPTHEN_API_BASE_URL__`，所以扩展与宿主同一个后端，包括移动端真机），凭据走 `getAuthHeaders()`（当前登录态）。扩展**不要**自己拼 URL、不要自己带 token，也不要自己 `new Audio()` 播附件（不走租约就会和别的音频抢）。
 - **「录 → 转写 → 落库」的串法已收进 SDK**：`transcribeAndSaveVoice({ audio, target? })` 吃**内存字节或远端 URL**两种来源，落库结果用返回值 `saveState` 表达（`saved` / `skipped` / `failed`）而不是异常 —— 「落库失败别报成识别失败」这条现在只有一处实现。`transcribeVoiceBlob({ blob })` 让刚录完的 `File` **不必先上传**就能拿文字（省一次无意义上行）；转写失败时音频不消费，可照常发送或重试。

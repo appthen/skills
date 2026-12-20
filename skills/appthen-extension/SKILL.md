@@ -167,6 +167,7 @@ Use public APIs only:
 - `ctx.capabilities.setEditorTabBadge`
 - `ctx.views.openEditor` / `ctx.views.closeEditor` / `ctx.views.setCloseGuard` / `ctx.views.setTitle`
 - `ctx.ui.openImagePreview`（全屏看大图：移动端原生 / 桌面与浏览器宿主内置查看器，三端统一；不要自己写看图浮层，见 PLUGIN_DEV §6.1）
+- `ctx.host`（宿主能力全量透传：npm `@appthen/host-sdk` 全部导出——选图/拍照、剪贴板、扫码、产品语音、桌面端客户端、原始桥——外加 `ctx.host.capabilities()` / `hasCapability()` 探测助手）
 - `ctx.links.create` / `ctx.links.open`
 - `ctx.runtime` and `ctx.auth`
 
