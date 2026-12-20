@@ -35,7 +35,7 @@ Read these files when needed:
 - **接到"把某业务系统／模块做成扩展"的需求时，先读 [docs/PRE-DEV-INTERROGATION.md](docs/PRE-DEV-INTERROGATION.md) 并跑完立项前拷问审查**：先读业务文档 → **后端代码**（实体/字段注释/枚举/**索引**/DTO）→ 现有前端 → 平台契约，再用五个拷问（该不该存在 / 有没有意义 / 缺什么 / 是不是真的 / 代价多大）产出**质疑 · 缺口 · 增量**三张清单，按 A/B/C 成本分级。**每一条意见必须带证据（文件／行号／字段名），禁止打钩式评审。** 未通过审查不得进入界面设计。
 - **要把业务指标挂到团队画布（部门 / 成员 / 小组的贡献卡）时，先读 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.7**：manifest 先声明 `capabilities.metrics`，安装 / 升级后由扩展后端用 **tenant app 凭证**（AK/SK）调 `client.metrics.push()`；这里不是服务商 platform token，也不要把 secret 放进前端。完整字段、跳过原因与限制见 `appthen-platform-sdk` 技能「指标推送」。
 - **要把扩展接给数字成员（人 ↔ agent ↔ 业务：连接器 / 领域资源 / 消息卡片 / 领域技能（连接器 = MCP 协议的远端服务））时，先读 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md)**：五张声明面、平台自动组装（提示词/工具/审批/凭证全部自动，不要手写提示词）、端到端验收剧本与实测坑清单。
-- **要把一条稳定作业流程固化成可执行、可审计的步骤（顺序 / 状态 / 人工确认门）时，读 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6**：SOP 是**独立市场条目**，不在 manifest 的五张声明面里；包含 SOP / skill / MCP 的分工、定义 schema、`POST /marketplace/sops/publish`、角色 `sopRefs` 交付与验收剧本。
+- **要把一条稳定作业流程固化成可执行、可审计的步骤（顺序 / 状态 / 人工确认门）时，读 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6**：SOP 不在 manifest 的五张声明面里。**同团队自用**先走 `POST /sop/definitions` 保存本地定义，再由角色 / 成员 `sopRefs` 挂载；**跨团队交付**才需要 `POST /marketplace/sops/publish` 并随角色安装物化。文档包含 MCP / skill / SOP 的分工、定义字段、两种交付路径和验收剧本。
 - **要做选图 / 拍照 / 看大图 / 播放音频 / 录音时，先读 [docs/PLUGIN_DEV.md](docs/PLUGIN_DEV.md) §6.1（图片、音频与语音 · 媒体能力索引）**：**统一入口是两个出口** —— `@appthen/vibe-workspace/host`（`mediaClient` / `appthenRequest` / `voiceAsrClient` / `voiceTtsClient` / `desktopClient`）和 `@appthen/vibe-workspace/voice`（`useVoiceMessage` 录音 / `voicePlayback` 播报 / `transcribeAndSaveVoice` 转写并落库，原子件 `transcribeVoiceBlob`·`transcribeVoiceAttachment` / `useDictation` 听写 / `audioSession` 音频租约），**后端地址与登录凭据都已内置**。有宿主的端走 native，没有宿主时 SDK **自动**落到浏览器实现，扩展只写一份代码。**不要手拼 `window.appthenHost.request`**（绕过降级层后，每个扩展都得自己再写一遍 `<input type=file>`、`speechSynthesis`、`MediaRecorder`，还得自己拼 URL 和 token），也**不要**自己装 `@appthen/host-sdk`（多一份实例、版本易漂移）。§6.1 另给了能力矩阵（哪个方法在哪个端真的有；**「不可用」有四种成因**：native 没实装 / 只有 SDK 降级兜底而没走统一入口 / 平台刻意不做 / 端上不成立——别一律当「做不到」）、探测写法（只看握手 `host.handshake`，**不要** try/catch `method_not_found` 当探测，也**不要**按 `hostKind === 'android'` 硬分支）、5 分钟人类超时、以及 8 条实测坑。两条最容易误解的事实：**音频字节刻意不过桥**（`voice.speak` 的入参是文字，不是音频；要播已有音频用页面 `<audio>`），**ASR 只产出文本**（不返回音频）。
 - 实现 UI 前，读取通用质量基线 [ui-design-quality.md](references/ui-design-quality.md)。
 - 实现 UI 前，先读 [docs/UI-CONTRACT.md](docs/UI-CONTRACT.md)：控件尺寸体系（默认 32px 档）、主题变量使用和布局断点是强制契约；§5 视觉质量与微交互基线（含「色彩层级：不得整屏灰」门禁）、§6 样式与组件技术路线（shadcn + Tailwind + SDK 组件边界、cva 变体、结构红线、**§6.4 色调范式 —— 合规之后怎么把颜色真正用起来**）、**§7 容器语义与首屏价值（主面板＝模块 App 首页、判定式三问、槽位制、列表判据、移动端三档）**、**§9 字号下限（12px 硬约束，8/9/10/11px 一律禁止）**、**§10 样式体量预算（建议项，不阻断；给出允许写 CSS 的四类归因）**、**§12 列表：Table 在窄容器必须退化成 card list（`<Table cardMode>` + `TableCell label`）**（先读 §8 的「硬约束 vs 建议」判定原则） 全部是强制契约。
@@ -153,7 +153,7 @@ manifest 的 `capabilities` 块描述"这个扩展能给数字成员（agent）�
 
 完整字段、可抄样例与端到端验收剧本（"提示词自查 → MCP 取数 → 回卡 → 回资源点开"，含实测坑清单）见 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md)。
 
-⚠️ **SOP 不属于这五张声明面**：manifest 没有 `sop` 字段。需要固定顺序 / 状态 / 人工确认的流程，SOP 作为**独立市场条目**上架，再由角色 `agentConfig.sopRefs` 引用、随角色安装物化；扩展在这里提供它依赖的 MCP（以及可选的 skill / 卡片）。分工、定义格式、上架与验收见 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6。
+⚠️ **SOP 不属于这五张声明面**：manifest 没有 `sop` 字段。需要固定顺序 / 状态 / 人工确认的流程，先在**本租户**用 `POST /sop/definitions` 保存定义，再由角色 `agentConfig.sopRefs` / 成员 `agentProfile.sopRefs` 挂载；只有跨团队分发时才把定义发布成独立市场条目，随角色安装物化。扩展在这里提供它依赖的 MCP（以及可选的 skill / 卡片）。分工、两种交付路径与验收见 [docs/AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6。
 
 ### 3. Register capabilities
 
@@ -492,4 +492,4 @@ Before declaring an extension complete, confirm:
 - Publish, install, and Workbench mounting were verified as separate steps.
 - **若扩展读写自有后端**：按 [BACKEND-INTEGRATION.md](docs/BACKEND-INTEGRATION.md) §9 跑完最小验收——未登录不发请求、换票成功、**切换身份后自动重换票**、登出清会话、伪造/过期 token 401 且不泄露拓扑、并发换票幂等；密钥（AK/SK、accessSecret）**不在扩展侧出现**。
 - **若含 agent 能力面（`capabilities.*`）**：按 [AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §4 跑通端到端剧本——提示词自查法确认 agent 看得到 templateId / uriTemplate，MCP 取到真实数据，回卡未编造，资源可点开；失败即停，不用注入假消息伪装通过。
-- **若交付含 SOP 驱动流程**：按 [AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6 跑通——tool 步引用的 MCP 已同发布方上架、SOP 上架成功、角色 `sopRefs` 冻结可见、安装后定义已物化且 `capabilityRef` 已改写、运行时回执出现 `sop · 5 tools`、确认门只由 assignee 决策；无 `sopRefs` 的对照成员回执里不应出现 `sop`。
+- **若交付含 SOP 驱动流程**：按 [AGENT-INTEGRATION.md](docs/AGENT-INTEGRATION.md) §2.6 先选交付路径。**同团队自用**验证：本地定义保存成功、角色 `sopRefs` 可见、下一次派发后回执出现 `sop · 6 tools`（含 `sop.list`）、模型能先列流程再启动、tool 步由服务端执行、agent 步交付 `instruction / expectedOutput`。**跨团队交付**再验证：tool 步引用的 MCP 已同发布方上架、SOP 上架成功、安装后定义已物化且 `capabilityRef` 已改写。两条路径都要验证确认门只由 assignee 决策；无 `sopRefs` 的对照成员回执里不应出现 `sop`。
