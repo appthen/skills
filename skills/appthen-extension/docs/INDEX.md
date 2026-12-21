@@ -46,7 +46,7 @@
 
 **快照纪律**：若实际 API 行为与快照不一致，**以实际行为为准**，并把差异反馈给平台方更新「快照 + 本表」。不要在分发包里自行补结论——用法类判断写进上面的教程文档。
 
-**字段级契约单一落点**：能力 / 视图 API（`registerEditorView`、`ctx.views.*`、badge、链接等）的字段说明与代码样例只写在 `PLUGIN_DEV.md`（视图相关见 §7、浮层见 §9）。**媒体与语音能力（选图 / 拍照 / 看图 / 播放 / 录音 / 转写 / 听写）的按端矩阵、统一入口（`ctx.host`（npm `@appthen/host-sdk` 全量透传）与 `@appthen/vibe-workspace/host` / `@appthen/vibe-workspace/voice`，看图用 `ctx.ui.openImagePreview` 或 `@appthen/vibe-workspace/host-services` 的同名导出）、入参出参与坑清单也只写在 `PLUGIN_DEV.md` §6.1**，字段与默认值以当前安装的 `@appthen/vibe-workspace/host`、`@appthen/vibe-workspace/voice` 类型声明和运行时报错为准；`SKILL.md` 只保留路由与一句结论，其他文档复制字段视为文档缺陷——两份手抄必然漂移。
+**字段级契约单一落点**：能力 / 视图 API（`registerEditorView`、`ctx.views.*`、badge、链接等）的字段说明与代码样例只写在 `PLUGIN_DEV.md`（视图相关见 §7、浮层见 §9）。**媒体与语音能力（选图 / 拍照 / 看图 / 播放 / 录音 / 转写 / 听写）的按端矩阵、统一入口（`ctx.host`（npm `@appthen/host-sdk` 全量透传）与 `@appthen/vibe-workspace/host` / `@appthen/vibe-workspace/voice`，看图用 `ctx.ui.openImagePreview`，组件里用 `@appthen/vibe-workspace/host` 的 `openImagePreview`）、入参出参与坑清单也只写在 `PLUGIN_DEV.md` §6.1**，字段与默认值以当前安装的 `@appthen/vibe-workspace/host`、`@appthen/vibe-workspace/voice` 类型声明和运行时报错为准；`SKILL.md` 只保留路由与一句结论，其他文档复制字段视为文档缺陷——两份手抄必然漂移。
 
 ---
 
