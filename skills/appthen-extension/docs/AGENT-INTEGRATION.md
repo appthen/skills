@@ -120,6 +120,14 @@
 - `openView.viewId` 必须是本扩展 `registerEditorView` 注册过的 id；`params` 列出"从 uriTemplate 取哪些参数传给页面"（参数以视图 props 传入，视图按需消费）。
 - `cardTemplateId` 把资源绑定到一张卡（必须指向同 manifest 已声明的 `cardTemplates[].templateId`）——"资源出现即出绑定卡"的复用基础。
 - `sample` 要有代表性（面板预览与兜底都会用它），**不要放敏感数据**。
+- **chip 上显示的是谁的名字，取决于你返回了什么**：消息里的资源 chip 用落库的
+  `displaySnapshot` 渲染；MCP 工具只回 `customerId: 72`、不带可读名，会话里就会
+  长成「客户72」——用户看到的是内部编号，不是客户名。工具返回值里带上 `name` /
+  `title`（服务端 resolve 时优先用快照名），这条对卡片标题同样成立。
+- **点开资源一律落工作区视图**：`openView.viewId` 必须指向本扩展
+  `registerEditorView` 注册过的视图；资源 chip / markdown 链接不是弹窗入口。
+  需要「点行看详情」的辅助场景才用抽屉（`presentation: 'overlay'`），别把资源
+  引用接到 Dialog 上——手机上没法退回，也没法同时比对两条记录。
 
 #### 2.2.1 资源接入「六件套」（缺一不可）
 
@@ -224,6 +232,14 @@ export function CustomerCard({ data, onAction, context }: {
 - 卡内动作（`Action.Submit`）当前分发给**扩展注册的前端工具 handler**（`mcp.frontendTools[].handlerRef` + `ctx.capabilities.registerFrontendToolHandler`）；未注册 handler 时动作会被静默忽略（`handled:false`，无网络请求、无报错）。消费方只看 `frontendTools` 是否注册：`frontendTools` 为空即无消费方，而 `mcp.enabled:false` 本身**不会**自动禁用前端工具，别把它当成平台侧闸门。需要点卡有反馈时：注册 handler，或把动作目的做成资源 `openView`（平台原生消费在推进中，落地前不要依赖）。
 - adaptive-card 轨道：`format:"adaptive-card"` + 内联 `template` JSON，适合轻量卡；对复杂度/美观度要求高时优先 react + 共享组件体系。
 
+#### 卡动作是「人对 agent 说了一句话」
+
+卡片上的 `Action.Submit` 由扩展注册的前端工具 handler 消费，语义是**把人的一次
+选择送回给 agent**，由 agent 决定下一句说什么。扩展不要在这条链路上自己拼一条
+以人的身份发出的文本消息——那会在会话里长出两个气泡（人「点了按钮」+ agent 再说
+一遍），也把「谁做的决定」记到了错的身份上。平台已经把动作回执记成内部记录
+（不在正文里显示成人发的气泡）；扩展侧只需要回传结构化结果。
+
 ### 2.4 skills —— 领域技能
 
 ```json
@@ -236,6 +252,36 @@ export function CustomerCard({ data, onAction, context }: {
 
 - `artifactPath` 指向扩展包内 SKILL.md 所在目录；**`content` 不用手写**——打包时由 extension-dev 从 `artifactPath/SKILL.md` 读取注入，随安装快照固化。
 - agent 侧注入为 systemPrompt「Extension Skills」段（标题 + 正文）。写"怎么干"的口径、术语表、禁用事项。
+
+#### 领域技能里到底写什么
+
+结构就五段，照 `acme.customer-management/skills/customer-assistant/SKILL.md` 抄：
+**你是谁 → 能用哪些工具 → 硬规则 → 口径（业务字典）→ 答复模板**。
+`mcpServers` 只告诉模型「有哪些函数」，判断力全在技能里；技能写含糊了，模型就会自己补，
+补出来的是编造的时长、金额和一句「已完成」。
+
+硬规则这一组是从事故里长出来的，业务写操作基本都该有：
+
+- **先查后写**：写之前先查，确认 ID 就是这一家；重名或多条命中时把候选列给人选，不要自己挑一个。
+- **写前复述、等一句明确的话**：把要落库的内容（哪条记录、改什么、结果）列出来，停下等人回
+  「确认 / 可以 / 记吧」。这一轮没等到就不许调写工具；查询不受此限。一句话里同时给了查和写，
+  也走「先查 → 问 → 写」。
+- **只写事实**：内容只能是用户明确说过的，不补通话时长、客户承诺、预算数字、下次计划。
+- **工具返回前不说已完成**：只有返回 `created:true` / `updated:true` 并带出 ID 才能说「已录入」；
+  报错照原话摘要，再给下一步。
+- **一条记录一件事**：多客户、多件事分开写，不要合并成一条再靠正文罗列。
+- **归属不猜**：`ownerId` 不传就是当前凭证本人；要转给别人用专门工具，并明确说转给谁。
+- **提到具体对象就附引用**，用户要卡片时才发卡片消息（见 §4.5）。
+
+「口径」段放业务字典：枚举值、编码与中文名的对应、哪些值**当前没有字典**（CRM 的跟进方式只有
+到访 / 电话 / 微信三种，用户说「邮件」就先问归到哪一类）。**写工具的枚举直接取业务服务的字典**，
+扩展自己另起一套取值，人在界面上看到的和 agent 写进去的会互不认，而且这种错是静默的。
+
+「答复模板」段只管表达：讲业务结果和下一步，**不要教模型念工具名和原始返回值**
+（`crm_update_customer`、`created:true` 这种）。运行时协议已经加了这条口径，但技能里的模板是最贴近
+业务的示范，写反了会把模型拽回去。
+
+技能内容会随安装快照固化：**改 SKILL.md 也要发新版本并重新安装**才生效，改完不重发等于没改。
 
 ### 2.5 permissions —— 能力说明
 
@@ -526,6 +572,41 @@ await client.metrics.push({
 
 ⚠️ 操作坑：会话里 **@ 必须用提及组件插入 chip**（手打文本 @ 不形成真实提及、不会触发调度）。
 
+⚠️ **用业务话术验收，不要在消息里点名工具或步骤**。写「帮我把这家客户的联系人改成张伟」
+而不是「调用 crm_update_customer 把 contactName 改成张伟」。前者验的是人设 + 声明 +
+技能拼出来的提示词，后者只验了工具本身——如果只有点名工具才跑得通，说明声明没进
+overlay 或领域技能没生效（回 §2.4 与 §4.1 自查），这时把话术改成工具名只是把问题藏起来。
+排查阶段可以点名工具确认链路，但**交付前的最后一轮必须用业务话术重跑一遍**。
+
+## 4.5 资源变更传播（会话与已打开视图保持一致）
+
+同一个客户，人可能在扩展里改、agent 也可能经连接器改。两边同时打开时会不一致，
+而外部业务系统不会反过来通知工作台。平台给了一条**失效提示**通道，扩展侧接上它
+就够了：
+
+- agent 的回复里出现资源引用（`crm://customers/72` 这类，本来就是给 chip 用的）时，
+  宿主广播 `resource:activity`，一条消息只发一次（历史消息重新挂载不重发）；
+- 扩展视图用 `ctx.events` 订阅，**载荷在 `envelope.payload` 里**：
+
+  ```ts
+  const off = ctx.events.on('resource:activity', envelope => {
+    const { uris } = (envelope?.payload ?? {}) as { uris?: string[] };
+    const ids = parseMyUris(uris);        // 只认自己的资源，别人的直接 return
+    if (!ids.length) return;
+    scheduleRefresh();                     // 同一轮多个引用合并成一次重取，600ms 去抖
+  });
+  ```
+
+- 它只是**失效提示**：不带对象内容，也不保证一定发生了写。重取是幂等的，宁可多刷一次也不要把
+  面板停在旧值；一轮里出现多个资源先合并再去抖，别把列表接口打成一串。
+- 引用形式两侧都认：服务端 `publicUriTemplate` 是 `crm://{org}/customers/{id}`，消息里写短形式
+  `crm://customers/72` 也对——宿主按 `resourceId` 认亲，provider 回来的名字不会因为形式不同被丢掉。
+  技能里统一写短形式，少一处能写错的租户标识。
+- 不要 import 宿主内部的 `hostEventService`（UMD 会打一份空总线进去），跨扩展 / 宿主通道只有
+  `ctx.events`；同一窗口内的纯前端联动才用 `window` 事件，同一个语义不要两套都发。
+
+只靠「用户手动刷新」的视图，最终一定会被当成数据错。
+
 ## 5. 生效与刷新语义（避免"我改了怎么没用"）
 
 - **安装快照**：能力声明在"安装"时固化。改 manifest 后有三条路：①正式环境**发新版本 + 审核转正 + 升级安装**（市场侧已支持「发现新版 → 显式升级」，见 PLUGIN_DEV §10）；②开发期重启 serve 后在「本地调试」移除 → 重新加入；③`mcpServers` / 凭证类改动**无需重装**，下一条消息自动重建（见下条）。**dataSchema 等非 mcp 字段的刷新走 ①/②**。
@@ -582,4 +663,10 @@ await client.metrics.push({
 | 「＋」里没有「最近」/ 筛选 | 扩展没有注册 provider，或 provider 缺 `recent` / `filters`。声明了 `resources` 不等于有选择器 |
 | 选了资源，点开落在列表页而不是详情 | `openView.params` 的 id 与服务端 `openParam` 对不上，或视图没消费该参数（如订单曾传 `openOrderId` 但列表页已不再读） |
 | 对外文档/消息里出现 `appthen://` | 那是平台目录的内部投影。对外 URI 必须是扩展 manifest 的 `uriTemplate`（§2.2.1） |
+| 消息里的资源显示成「客户72」这种编号 | MCP 只回了 id，没回可读名 → `displaySnapshot` 为空。工具返回值补 `name`/`title`（§2.2） |
+| 点资源弹出对话框，退不回去也比不了两条 | `openView` 接到了 Dialog，或视图没注册成 editor view。资源一律落工作区视图，抽屉只给「点行看详情」（§2.2、UI 章节） |
+| agent 改完/人改完，另一侧还是旧值 | 视图没订阅 `resource:activity`（§4.5）；重取是幂等的，接上即可 |
+| 卡片上「负责人」显示成「账号 43」 | 详情接口没回 `ownerName`，只有 `ownerId`。**模型缺字段就会自己编**（真机原文是「账号 43（系统里没有返回姓名）」）。列表与详情口径对齐，人名/状态/时间一次给全 |
+| agent 写进去的枚举值界面不认 | 扩展自己另立了一套取值，没走业务服务字典。写工具入参直接复用后端的枚举与归一化 |
+| agent 正文里冒出 `crm_update_customer`、`created:true` | 技能答复模板教它念工具名，或工具返回把人机两套字段混在一起。正文讲业务结果，结构化信息进卡片 |
 | 不该做的事 | 把真实 token 写进 manifest/skill/日志；教 agent 编造数据"绕过"失败 |
