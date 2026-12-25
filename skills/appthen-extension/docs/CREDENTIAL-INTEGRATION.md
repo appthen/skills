@@ -88,10 +88,10 @@ POST /credentials
 
 | 写法 | 行为 |
 |---|---|
-| 直接写完整地址（`https://cloud.likesci.com/mcp/staff/lims`） | 平台原样下发；不需要任何登记，扩展作者也不用成为服务商 |
-| 写占位符 `${{connector.<appId>.baseUrl}}/…` | 「这个地址可被覆盖」：按下面两层解析；**两层都没有 → 这个 server 整条不注入**（`endpointMissingReason: 'unregistered'`） |
+| 直接写完整地址（`https://cloud.likesci.com/mcp/staff/lims`） | 平台原样下发；不需要任何登记，扩展作者也不用成为服务商。**同样能被覆盖**：同一条 server 的 headers/env 引用了 `secrets.<appId>.*` → 团队登记 / 账号变量按这个 appId 换掉 url 的 origin（scheme+host+port，路径保留） |
+| 写占位符 `${{connector.<appId>.baseUrl}}/…` | 「没有默认地址、必须有覆盖」：按下面两层解析；**两层都没有 → 这个 server 整条不注入**（`endpointMissingReason: 'unregistered'`） |
 
-占位符地址的覆盖优先级（只有占位符才走这两层）：
+覆盖优先级（两种写法通用；写死地址时没有「未登记」这一说，没覆盖就用原地址）：
 
 | 层 | 存在哪 | 作用范围 | 谁设 | 什么时候用 |
 |---|---|---|---|---|
