@@ -3,6 +3,8 @@
 > 适用：扩展要给数字成员接**第三方 MCP 连接器**，需要「按人」的 token 和「按环境」的地址。
 > 声明面怎么挂见 [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) §2.1；本文只讲凭证与地址这两件事：写在哪、谁来填、怎么解析、什么时候生效。
 
+> **平台内置的 MCP 不走这套**：`conversation-hub`、`extension-tools`、`team-builder`、`sop` 由平台在运行时注入，地址由部署决定（本机 `127.0.0.1:1626`，云端容器按部署的公网地址改写），凭的是**会话 runtime token**（平台随派发签发）——没有 `${{connector.*}}`、没有按人凭证，也不能被团队或账号改地址。这些 `serverId` 是保留名，扩展 manifest 里声明同名会被跳过。本文只适用于扩展自己声明的 `mcpServers[]`。
+
 ## 0. 三句话
 
 1. manifest 里**只写占位符**：token 写 `${{secrets.<appId>.token}}`，地址写 `${{connector.<appId>.baseUrl}}`。不写死域名，不写任何真实密钥。
