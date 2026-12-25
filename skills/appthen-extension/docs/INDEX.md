@@ -19,6 +19,8 @@
 | **要做选图 / 拍照 / 看大图 / 播放音频 / 录音 / 转文字** | [PLUGIN_DEV.md](PLUGIN_DEV.md) §6.1 | **统一入口两个出口**：`@appthen/vibe-workspace/host`（`mediaClient` / `appthenRequest`）+ `@appthen/vibe-workspace/voice`（录音 / 播报 / **`transcribeAndSaveVoice` 转写+落库一步** / 听写），**地址与凭据已内置**；有宿主走 native、没宿主 SDK 自动降级，扩展只写一份代码。不要手拼 `window.appthenHost.request`（丢降级）、不要自装 `@appthen/host-sdk`（多一份实例）。另需知道哪个方法在哪个端真的有（「不可用」有四种成因）、怎么探测（握手而非异常）、为什么音频字节不过桥 |
 | **想知道自己写的 CSS 是不是太多、字号是不是太小** | 直接跑 `node scripts/audit-ui.mjs <扩展目录>`，再回 [UI-CONTRACT.md](UI-CONTRACT.md) §8/§10 看每行该归谁 | 门禁退出码为 0；CSS 超预算或出现 <12px 字号时，知道该换组件、换原子类还是上提 SDK |
 | **把业务接给数字成员（AI 能查/能操作）** | [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) | 五张声明面（连接器/资源/卡片/领域技能/权限）写对，知道平台会自动注入、不要手写提示词 |
+| **连接器要按人给 token、按环境给地址（凭证 / 连接器地址 / 一键连接与续期）** | [CREDENTIAL-INTEGRATION.md](CREDENTIAL-INTEGRATION.md) → [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) §2.1 | manifest 只写 `${{secrets.*}}` / `${{connector.<appId>.baseUrl}}`；凭证按人（identityMode 三档：创建者 / 成员自己 / 本次触发者）；地址三层归属（账号变量 > 团队登记 > 服务商注册）；本机调试填账号地址，云端容器不能用 127.0.0.1 |
+| **你是第三方 SaaS，要给 AppThen 的成员提供 MCP 连接器（登记地址 / 换票）** | [CREDENTIAL-INTEGRATION.md](CREDENTIAL-INTEGRATION.md) §3.1 → `appthen-platform-sdk` 技能（换 app token） | 用带 `platformId` 的应用 token 调 `POST /open-platform/connector/register` 登记一次，全平台租户共用；换域名改这一处，不用改扩展、不用发版 |
 | **把一条作业流程固化成可执行步骤（顺序 / 状态 / 人工确认门）** | [AGENT-INTEGRATION.md](AGENT-INTEGRATION.md) §2.6 | 分清 MCP / skill / SOP 的分工；能发布 SOP（`POST /marketplace/sops/publish`）、用角色 `sopRefs` 交付，并按剧本验收 |
 | **扩展要读你自己的后端数据（员工身份透传）** | [BACKEND-INTEGRATION.md](BACKEND-INTEGRATION.md) | 换票链路、`/identity/me` 验真、多身份切换、CORS 与安全红线 |
 | **你的 SaaS 要批量为租户开通/同步成员/发通知** | `appthen-platform-sdk` 技能（随 `@appthen/sdk-node` 包分发：`node_modules/@appthen/sdk-node/skills/appthen-platform-sdk/SKILL.md`）→ [contracts/service-provider-platform-api.md](contracts/service-provider-platform-api.md) | 分清「用户身份」与「服务商身份」，不会把 AK/SK 放进前端 |
@@ -46,7 +48,7 @@
 
 **快照纪律**：若实际 API 行为与快照不一致，**以实际行为为准**，并把差异反馈给平台方更新「快照 + 本表」。不要在分发包里自行补结论——用法类判断写进上面的教程文档。
 
-**字段级契约单一落点**：能力 / 视图 API（`registerEditorView`、`ctx.views.*`、badge、链接等）的字段说明与代码样例只写在 `PLUGIN_DEV.md`（视图相关见 §7、浮层见 §9）。**媒体与语音能力（选图 / 拍照 / 看图 / 播放 / 录音 / 转写 / 听写）的按端矩阵、统一入口（`ctx.host`（npm `@appthen/host-sdk` 全量透传）与 `@appthen/vibe-workspace/host` / `@appthen/vibe-workspace/voice`，看图用 `ctx.ui.openImagePreview`，组件里用 `@appthen/vibe-workspace/host` 的 `openImagePreview`）、入参出参与坑清单也只写在 `PLUGIN_DEV.md` §6.1**，字段与默认值以当前安装的 `@appthen/vibe-workspace/host`、`@appthen/vibe-workspace/voice` 类型声明和运行时报错为准；`SKILL.md` 只保留路由与一句结论，其他文档复制字段视为文档缺陷——两份手抄必然漂移。
+**字段级契约单一落点**：能力 / 视图 API（`registerEditorView`、`ctx.views.*`、badge、链接等）的字段说明与代码样例只写在 `PLUGIN_DEV.md`（视图相关见 §7、浮层见 §9）。**媒体与语音能力（选图 / 拍照 / 看图 / 播放 / 录音 / 转写 / 听写）的按端矩阵、统一入口（`ctx.host`（npm `@appthen/host-sdk` 全量透传）与 `@appthen/vibe-workspace/host` / `@appthen/vibe-workspace/voice`，看图用 `ctx.ui.openImagePreview`，组件里用 `@appthen/vibe-workspace/host` 的 `openImagePreview`）、入参出参与坑清单也只写在 `PLUGIN_DEV.md` §6.1**，字段与默认值以当前安装的 `@appthen/vibe-workspace/host`、`@appthen/vibe-workspace/voice` 类型声明和运行时报错为准；`SKILL.md` 只保留路由与一句结论，其他文档复制字段视为文档缺陷——两份手抄必然漂移。 **连接器凭证与地址（`${{secrets.*}}`、`${{connector.<appId>.baseUrl}}`、identityMode 三档、地址三层归属与相关接口）的字段、样例与排错只写在 `CREDENTIAL-INTEGRATION.md`**，`AGENT-INTEGRATION.md` 与 `SKILL.md` 只保留路由与一句结论。
 
 ---
 
@@ -60,6 +62,7 @@ skills/appthen-extension/
 │   ├── PLUGIN_DEV.md              # 稳定契约 v1：工作区 / manifest / 命令 / 发布五道门
 │   ├── UI-CONTRACT.md             # 视觉与容器强制契约（尺寸、间距、主题、首屏价值）
 │   ├── AGENT-INTEGRATION.md       # 扩展 ↔ 数字成员：五张声明面 + SOP 驱动流程 + 端到端验收
+│   ├── CREDENTIAL-INTEGRATION.md  # 连接器凭证与地址：占位符 / 三档身份 / 三层地址归属 / 一键连接与续期
 │   ├── PRE-DEV-INTERROGATION.md   # 立项前拷问审查：三张清单 + A/B/C 成本分级
 │   ├── BACKEND-INTEGRATION.md     # 自有后端接入：换票 / 多身份 / CORS / 安全红线
 │   └── contracts/                 # 平台契约只读快照（见 §2）
