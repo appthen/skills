@@ -7,9 +7,9 @@
 
 ## 0. 三句话
 
-1. manifest 里**只写占位符**：token 写 `${{secrets.<appId>.token}}`，地址写 `${{connector.<appId>.baseUrl}}`。不写死域名，不写任何真实密钥。
+1. manifest 里**不写任何真实密钥**：token 写 `${{secrets.<appId>.token}}`；地址直接写生产地址，或者写 `${{connector.<appId>.baseUrl}}` 占位符（想被覆盖时用，§3）。
 2. **密钥按人存**（按 subject：创建者 / 成员本人 / 本次触发者，各自一份），不是每个团队一份。
-3. **地址不按人**：服务商注册一次全平台共用；本机调试或私有化时，再用「账号地址变量」「团队登记」逐级覆盖（§3）。
+3. **地址**：占位符地址按「账号地址变量 > 团队登记」解析（§3）；本机调试只改自己的账号即可。服务商注册是换票回调地址，另一条路。
 
 两样东西都由平台在组装 overlay / 调用前替换；扩展前端、日志里都不该出现明文 token，也不要自己拼地址。
 
@@ -33,7 +33,7 @@
 | 占位符 | 谁解析 | 值从哪来 | 没解析出来的表现 |
 |---|---|---|---|
 | `${{secrets.<appId>.<name>}}` | daemon（调 MCP 前向平台 `POST /credentials/resolve`） | 凭证库（加密存储，只回显末 4 位） | 该 server 本轮**不注入**（fail-closed），并在提示词里留一句「缺凭证」 |
-| `${{connector.<appId>.baseUrl}}` | 平台（组装 overlay 时，在 mcpServers 的 `url` 里） | 账号变量 > 团队登记 > 服务商注册（§3） | 该 server 整条**不注入**，回执写 `endpointMissingReason: 'unregistered'` |
+| `${{connector.<appId>.baseUrl}}` | 平台（组装 overlay 时，在 mcpServers 的 `url` 里） | 账号变量 > 团队登记（§3） | 该 server 整条**不注入**，回执写 `endpointMissingReason: 'unregistered'` |
 | `${{subject.id}}` / `${{subject.tenantId}}` / `${{subject.displayName}}` | 平台 | 当前会话主体（非敏感） | 保留原样 |
 
 规则：
@@ -82,17 +82,27 @@ POST /credentials
 - 续期状态三种，别混：`idle` 正常、`failed` 连续失败已停手（面板提示「续期失败」）、`disconnected` 用户已解绑（面板提示「已解绑」，需要用户「重新授权」）。
 - 地址与密钥是两份记录：换地址不用重填 token，删 token 也不会带走地址。
 
-## 3. 连接器地址：三层归属
+## 3. 地址：扩展的 MCP 地址 与 服务商的换票地址 是两条路
+
+**扩展的 MCP 地址**（`mcpServers[].url`）归扩展自己：
+
+| 写法 | 行为 |
+|---|---|
+| 直接写完整地址（`https://cloud.likesci.com/mcp/staff/lims`） | 平台原样下发；不需要任何登记，扩展作者也不用成为服务商 |
+| 写占位符 `${{connector.<appId>.baseUrl}}/…` | 「这个地址可被覆盖」：按下面两层解析；**两层都没有 → 这个 server 整条不注入**（`endpointMissingReason: 'unregistered'`） |
+
+占位符地址的覆盖优先级（只有占位符才走这两层）：
 
 | 层 | 存在哪 | 作用范围 | 谁设 | 什么时候用 |
 |---|---|---|---|---|
 | ① 账号地址变量 `connector.<appId>.baseUrl` | `runtime_variables` | 该账号（subject） | 本人 / 管理员；`PATCH /credentials` 或凭证弹窗的「账号连接地址（可选）」 | **本机调试**（`http://127.0.0.1:8002`）、自选环境 |
-| ② 团队登记 | `connector_endpoints` | 整个团队 | 团队管理员；`PUT /credentials/connectors/endpoints/:appId`（界面「凭证 → 连接器地址」） | 私有化 / 独立部署覆盖；也可以只开部分 scope |
-| ③ 服务商注册 | `connector_registrations` | 全平台租户 | 服务商自己；`POST /open-platform/connector/register`（app token，需 `platformId`） | **正常路径**，注册一次全平台共用 |
+| ② 团队登记 | `connector_endpoints` | 整个团队 | 团队管理员；`PUT /credentials/connectors/endpoints/:appId`（界面「凭证 → 连接器地址」） | 私有化 / 独立部署、接客户自己的实例；也可以只开部分 scope |
 
-**优先级：① 账号变量 > ② 团队登记 > ③ 服务商注册。** 三层都没有 → 该 server 整条不注入（不会把占位符当 URL 发出去），`endpointMissingReason: 'unregistered'`。
+**优先级：① 账号变量 > ② 团队登记。** 两层都没有 → 该 server 整条不注入（不会把占位符当 URL 发出去）。
 
-### 3.1 服务商：注册一次（正常路径）
+**服务商注册**（`connector_registrations`）是**另一条路**：它是**换票地址**——AppThen 要换票时得知道回调谁（`POST {baseUrl}/appthen/connection/token`），以及这个连接器对外允许的 scopes。只有做换票接入的服务商（如 SCI 的 `lims`）才需要它；它**不决定**扩展的 MCP 地址，扩展开发者贡献 MCP 不需要成为服务商。
+
+### 3.1 换票地址：服务商注册（只有做换票的服务商才需要）
 
 服务商在 AppThen 开放平台有带 `platformId` 的接入应用（`platformId` 就是连接器 `appId`，如 `lims`）。用 `accessKey` / `accessSecret` 调 `POST /open-platform/token` 换 app token（SDK 用法见 `appthen-platform-sdk` 技能；这条登记接口目前不经 SDK，直接带 app token 调 HTTP）：
 
@@ -105,12 +115,12 @@ Authorization: Bearer <appToken>
 GET /open-platform/connector/registration      # 读回：{registered, appId, name, baseUrl, scopes, status, updatedAt}
 ```
 
-- 一个 `appId` 全平台一条；再 POST 就是更新。换域名改这一处，所有租户同时生效，不用改扩展、不用发版。
+- 一个 `appId` 全平台一条；再 POST 就是更新。它服务的是**换票回调**（`POST {baseUrl}/appthen/connection/token`）与 scope 列表。
 - 归属与 `appId` 只从 token 取（不读请求体）；没有 `platformId` 的应用不能登记。
 - `scopes`：平台能力目录里有这个 appId（如 `lims`）时，只能取目录的子集、至少一个；目录里没有的 appId 按空数组存（平台不裁剪）。
-- 平台管理员可以下架（`status=disabled`）→ 所有租户都不再解析到它；总览：`GET /credentials/connectors/registrations`。
+- 平台管理员可以下架（`status=disabled`）→ 换票不再解析到它；总览：`GET /credentials/connectors/registrations`。
 
-### 3.2 团队管理员：覆盖本团队地址与 scope
+### 3.2 团队管理员：登记本团队的 MCP 地址（占位符用）
 
 ```http
 PUT /credentials/connectors/endpoints/lims
@@ -118,7 +128,7 @@ PUT /credentials/connectors/endpoints/lims
 ```
 
 - 仅团队管理员。`GET /credentials/connectors/endpoints` 可读。
-- 适合：私有化 / 独立实例；只想给这个团队开部分 scope（`scopes: []` 或不传 = 目录内全部）。
+- 适合：扩展 manifest 用了 `${{connector.<appId>.baseUrl}}` 占位符，团队把该连接器指到自己的实例（私有化 / 独立部署）；也可以只给这个团队开部分 scope（`scopes: []` 或不传 = 目录内全部）。
 
 ### 3.3 账号（个人）：本机 / 自选环境覆盖
 
@@ -127,10 +137,10 @@ PATCH /credentials
 { "subjectId": "<谁的>", "key": "connector.lims.baseUrl", "endpointBaseUrl": "http://127.0.0.1:8002" }
 ```
 
-- `endpointBaseUrl: null` 或空串 = 清除，回落到团队登记 / 服务商注册。
+- `endpointBaseUrl: null` 或空串 = 清除，回落到团队登记（没有就是未登记）。
 - 改地址**不要求凭证已存在**，也不动 token；同一账号 + 同一 appId 只有一条。
 - 地址跟 token 选同一个 subject：`identityMode=self` 时，得写在这个成员名下才生效。
-- 这是扩展开发者本机调试的推荐路径：团队其他人继续用服务商注册的生产地址，只把**自己的账号**指到本机。
+- 这是扩展开发者本机调试的推荐路径：团队其他人继续用团队登记的生产地址，只把**自己的账号**指到本机。
 
 ### 3.4 云端容器：不能用 127.0.0.1
 
@@ -141,7 +151,7 @@ PATCH /credentials
 
 ## 4. 改完什么时候生效
 
-凭证值、`mcpServers` 声明（url / headers / env）、连接器地址（三层任一）都会进入下一轮运行时配置：**下一条消息派发时指纹变化 → 会话重建（resume，不丢上下文）→ 重新解析 → 新值生效**。不需要重启 daemon，也不需要手工清会话。
+凭证值、`mcpServers` 声明（url / headers / env）、连接器地址（账号变量 / 团队登记任一）都会进入下一轮运行时配置：**下一条消息派发时指纹变化 → 会话重建（resume，不丢上下文）→ 重新解析 → 新值生效**。不需要重启 daemon，也不需要手工清会话。
 
 - `identityMode=triggerer` 的凭证主体随触发者变化，按次解析。
 - 改的是扩展前端代码 / manifest 文件本身：那属于扩展发布流程（见 [PLUGIN_DEV.md](PLUGIN_DEV.md) §10、§12），不是这里。
@@ -151,9 +161,9 @@ PATCH /credentials
 | 现象 | 先查什么 |
 |---|---|
 | 工具调用 401 / 403 | 凭证的主体是不是 `identityMode` 对应的那个（默认 = 成员创建者）；key 是否和 manifest 逐字一致；先直连你的 MCP server 自测 |
-| 成员压根没有这个工具 | 看运行环境回执的 `endpointMissingReason`：`unregistered` = 三层地址都没有；`cloud_loopback` = 云端容器里填了 `127.0.0.1`；缺凭证 = server 本轮被 fail-closed 摘掉 |
+| 成员压根没有这个工具 | 看运行环境回执的 `endpointMissingReason`：`unregistered` = 占位符地址没解析出来（账号变量和团队登记都没设）；`cloud_loopback` = 云端容器里填了 `127.0.0.1`；缺凭证 = server 本轮被 fail-closed 摘掉 |
 | 改了凭证 / 地址，下一条消息没生效 | 是不是改到了另一个 subject（默认 = 成员创建者）；`identityMode=self` 的地址要写在成员自己名下 |
 | 点「去连接」报「连接器 X 不支持一键连接」 | 该 appId 没有平台续期适配器 → 手填令牌 |
-| 两个团队装同一个扩展，地址不一样 | manifest 写死域名肯定会错；用 `${{connector.<appId>.baseUrl}}`，各自注册 / 覆盖 |
+| 两个团队装同一个扩展，地址不一样 | manifest 里写死域名只适合一套实例；要按团队不同就用 `${{connector.<appId>.baseUrl}}`，各自团队登记 / 个人覆盖 |
 | 部署到云端容器就连不上 | 云端不能访问 `127.0.0.1` / `localhost` → 填公网地址（§3.4） |
 | 凭证在面板里只剩末 4 位，怎么对账 | 列表只回 `valueHint`；要核对就用同一份 token 直连 MCP server 验一次 |
